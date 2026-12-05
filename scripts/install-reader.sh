@@ -5,6 +5,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=lib/ports.sh
+source "$ROOT/scripts/lib/ports.sh"
 
 echo "== Home Domotics — installation lecteur =="
 
@@ -24,7 +26,6 @@ fi
 
 # Générer les secrets manquants (sans écraser)
 gen_secret() {
-  # 32 octets hex
   if command -v openssl >/dev/null 2>&1; then
     openssl rand -hex 24
   else
@@ -35,21 +36,56 @@ gen_secret() {
 set_if_empty() {
   local key="$1"
   local val
-  val="$(grep -E "^${key}=" .env | head -1 | cut -d= -f2- || true)"
+  val="$(env_get_key .env "${key}")"
   if [[ -z "${val}" ]]; then
     local secret
     secret="$(gen_secret)"
-    if grep -qE "^${key}=" .env; then
-      sed -i.bak "s|^${key}=.*|${key}=${secret}|" .env
-    else
-      echo "${key}=${secret}" >> .env
-    fi
+    env_set_key .env "${key}" "${secret}"
     echo "Généré ${key} (stocké dans .env)"
   fi
 }
 
 set_if_empty DB_PASSWORD
 set_if_empty LOCAL_API_KEY
+
+# --- Ports LAN (uniquement web + HTTPS Android) ---
+# Migration douce : HTTP_PORT historique → WEB_PORT
+if [[ -z "$(env_get_key .env WEB_PORT)" ]]; then
+  legacy="$(env_get_key .env HTTP_PORT)"
+  if [[ -n "${legacy}" ]]; then
+    env_set_key .env WEB_PORT "${legacy}"
+  fi
+fi
+
+WEB_PREFERRED="$(env_get_key .env WEB_PORT)"
+WEB_PREFERRED="${WEB_PREFERRED:-8080}"
+HTTPS_PREFERRED="$(env_get_key .env HTTPS_PORT)"
+HTTPS_PREFERRED="${HTTPS_PREFERRED:-8443}"
+
+echo ""
+echo "== Ports publiés sur le LAN =="
+WEB_PORT="$(choose_free_port web "${WEB_PREFERRED}" 8080 8081 8888 9080 18080 28080)"
+HTTPS_PORT="$(choose_free_port https "${HTTPS_PREFERRED}" 8443 8444 9443 18443 28443)"
+
+env_set_key .env WEB_PORT "${WEB_PORT}"
+env_set_key .env HTTPS_PORT "${HTTPS_PORT}"
+# Garder HTTP_PORT aligné pour d’anciens extraits de doc / scripts
+env_set_key .env HTTP_PORT "${WEB_PORT}"
+
+# Vérifier qu’aucun service interne n’est publié dans compose.prod.yaml
+echo ""
+echo "== Contrôle exposition (compose.prod.yaml) =="
+if grep -E '^\s+-\s+"[^"]*(1883|5432)(:|/)' compose.prod.yaml >/dev/null 2>&1; then
+  echo "ERREUR: MQTT (1883) ou PostgreSQL (5432) semblent publiés sur l’hôte." >&2
+  exit 1
+fi
+# Le mapping hôte→conteneur web est WEB_PORT:8080 ; 8081 API reste interne (pas de ports: host→8081)
+if grep -E '^\s+-\s+"[^"]*:8081"' compose.prod.yaml >/dev/null 2>&1; then
+  echo "ERREUR: le port API interne 8081 ne doit pas être publié sur l’hôte." >&2
+  exit 1
+fi
+echo "OK: seuls WEB_PORT (web) et HTTPS_PORT (Android) sont destinés au LAN."
+echo "    MQTT, PostgreSQL et Zigbee2MQTT restent sur le réseau Docker interne."
 
 # Charger .env pour ZIGBEE_DEVICE
 set -a
@@ -64,14 +100,12 @@ echo ""
 
 bash "$ROOT/scripts/verify-zigbee-adapter.sh" "${ZIGBEE_DEVICE:-}"
 
-# Amorcer la config Zigbee2MQTT (persistante, writable)
 mkdir -p data/zigbee2mqtt
 if [[ ! -f data/zigbee2mqtt/configuration.yaml ]]; then
   cp deploy/zigbee2mqtt/configuration.yaml data/zigbee2mqtt/configuration.yaml
   echo "Config Zigbee2MQTT amorcée dans data/zigbee2mqtt/"
 fi
 
-# Adapter Z2M si ZIGBEE_ADAPTER est défini
 if [[ -n "${ZIGBEE_ADAPTER:-}" ]]; then
   sed -i.bak "s/^  adapter:.*/  adapter: ${ZIGBEE_ADAPTER}/" data/zigbee2mqtt/configuration.yaml
   echo "Adaptateur Zigbee2MQTT = ${ZIGBEE_ADAPTER}"
@@ -79,9 +113,15 @@ fi
 
 chmod 600 .env 2>/dev/null || true
 
+# IP locale indicative (best-effort)
+HOST_HINT="$(hostname -I 2>/dev/null | awk '{print $1}')"
+HOST_HINT="${HOST_HINT:-<ip-du-pi>}"
+
 echo ""
 echo "Prêt. Démarrer la pile :"
 echo "  docker compose -f compose.prod.yaml up -d --build"
 echo ""
-echo "Puis ouvrir http://<ip-du-pi>:8080 et saisir LOCAL_API_KEY (dans .env)."
+echo "URL web :     http://${HOST_HINT}:${WEB_PORT}"
+echo "HTTPS Android (LAN) : https://${HOST_HINT}:${HTTPS_PORT}"
+echo "Saisir LOCAL_API_KEY (dans .env)."
 echo "L'appairage Zigbee s'ouvre UNIQUEMENT depuis l'interface (bouton dédié)."

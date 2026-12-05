@@ -1,6 +1,6 @@
 # Package lecteur — Home Domotics + PostgreSQL + Mosquitto + Zigbee2MQTT
-# Réseau bridge : seuls 8080 (web) et 8443 (HTTPS Android local) sont publiés sur le LAN.
-# MQTT, Z2M et PostgreSQL restent internes. Images construites localement (non publiées).
+# Réseau bridge : seuls WEB_PORT (web) et HTTPS_PORT (Android local) sont publiés sur le LAN.
+# MQTT, Z2M et PostgreSQL restent internes (aucun ports: hôte). Images locales, non publiées.
 #
 # Prérequis : fichier .env (voir .env.example) et ZIGBEE_DEVICE = /dev/serial/by-id/...
 # Démarrage : ./scripts/install-reader.sh   puis   docker compose -f compose.prod.yaml up -d --build
@@ -66,6 +66,7 @@ services:
     volumes:
       - server_data:/app/data
     ports:
+      # Seul HTTPS Android est publié depuis le serveur ; l’API HTTP :8081 reste interne.
       - "${HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-8443}:8443"
     depends_on:
       db: { condition: service_healthy }
@@ -84,7 +85,8 @@ services:
     volumes:
       - ./deploy/nginx.prod.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
-      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-8080}:8080"
+      # WEB_PORT (hôte) → 8080 (nginx dans le conteneur). Défaut 8080 ; configurable dans .env.
+      - "${HTTP_BIND:-0.0.0.0}:${WEB_PORT:-${HTTP_PORT:-8080}}:8080"
     depends_on: [server]
     restart: unless-stopped
     networks: [internal]

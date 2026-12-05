@@ -4,9 +4,9 @@ L’application Android **n’est pas requise** pour le parcours lecteur (Pi + w
 
 ## Sur le même Wi-Fi que le Pi
 
-1. Ouvrir `http://<ip-du-pi>:8080` → Réglages → Association Android → créer un code.
+1. Ouvrir `http://<ip-du-pi>:<WEB_PORT>` (voir `WEB_PORT` dans `.env`, souvent `8080`) → Réglages → Association Android → créer un code.
 2. Dans l’APK : saisir le code et **comparer l’empreinte SHA-256** affichée sur le Pi.
-3. HTTPS local : port **8443** (certificat auto-généré dans le volume `server_data`).
+3. HTTPS local : port **`HTTPS_PORT`** (souvent `8443`, certificat auto-généré dans le volume `server_data`).
 
 ## Build APK release (sans clé de signature dans le dépôt)
 

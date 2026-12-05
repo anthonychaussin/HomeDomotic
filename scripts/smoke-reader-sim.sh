@@ -13,6 +13,8 @@ echo "== Smoke simulation découverte (pas d'appairage réel) =="
 export DB_PASSWORD="${DB_PASSWORD:-sim_test_db_password_change}"
 export LOCAL_API_KEY="${LOCAL_API_KEY:-sim_test_local_key_16chars}"
 export IMAGE_TAG="${IMAGE_TAG:-sim}"
+export WEB_PORT="${WEB_PORT:-18080}"
+BASE="http://127.0.0.1:${WEB_PORT}"
 
 cleanup_full() {
   echo "== Nettoyage complet du projet de test =="
@@ -23,9 +25,9 @@ cleanup_full() {
 "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
 "${COMPOSE[@]}" up -d --build db mqtt server web z2m-sim
 
-echo "Attente API (premier accès web avec LOCAL_API_KEY)..."
+echo "Attente API (premier accès web avec LOCAL_API_KEY) sur ${BASE}..."
 for i in $(seq 1 90); do
-  if curl -fsS -H "X-Local-Key: ${LOCAL_API_KEY}" http://127.0.0.1:18080/api/status >/dev/null 2>&1; then
+  if curl -fsS -H "X-Local-Key: ${LOCAL_API_KEY}" "${BASE}/api/status" >/dev/null 2>&1; then
     break
   fi
   sleep 2
@@ -38,14 +40,14 @@ for i in $(seq 1 90); do
 done
 
 # Sans clé → refus
-HTTP_NOKEY="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/status || true)"
+HTTP_NOKEY="$(curl -sS -o /dev/null -w '%{http_code}' "${BASE}/api/status" || true)"
 if [[ "${HTTP_NOKEY}" == "200" ]]; then
   echo "ERREUR: /api/status accessible sans LOCAL_API_KEY" >&2
   cleanup_full
   exit 1
 fi
 
-STATUS="$(curl -fsS -H "X-Local-Key: ${LOCAL_API_KEY}" http://127.0.0.1:18080/api/status)"
+STATUS="$(curl -fsS -H "X-Local-Key: ${LOCAL_API_KEY}" "${BASE}/api/status")"
 echo "status: ${STATUS}"
 echo "${STATUS}" | grep -q '"mqttConnected":true' || {
   echo "ERREUR: MQTT non connecté" >&2
@@ -55,7 +57,7 @@ echo "${STATUS}" | grep -q '"mqttConnected":true' || {
 }
 
 # Page web (HTML)
-WEB_CODE="$(curl -sS -o /tmp/hom45-sim-index.html -w '%{http_code}' http://127.0.0.1:18080/ || true)"
+WEB_CODE="$(curl -sS -o /tmp/hom45-sim-index.html -w '%{http_code}' "${BASE}/" || true)"
 if [[ "${WEB_CODE}" != "200" ]]; then
   echo "ERREUR: page web HTTP ${WEB_CODE}" >&2
   cleanup_full
@@ -70,7 +72,7 @@ grep -qiE 'html|Home|script' /tmp/hom45-sim-index.html || {
 echo "Attente découverte MQTT (messages Z2M simulés)..."
 FOUND=0
 for i in $(seq 1 30); do
-  DEVICES="$(curl -fsS -H "X-Local-Key: ${LOCAL_API_KEY}" http://127.0.0.1:18080/api/devices || true)"
+  DEVICES="$(curl -fsS -H "X-Local-Key: ${LOCAL_API_KEY}" "${BASE}/api/devices" || true)"
   # Fixtures tests : ieee_address 0xaabbccddeeff… ou ids IEEE exposés par l'API
   if echo "${DEVICES}" | grep -qE '0xaabbccddeeff|0x00158d00000000aa|"id"'; then
     FOUND=1
@@ -112,7 +114,7 @@ echo "== Persistance : down puis up (sans -v) =="
 "${COMPOSE[@]}" up -d db mqtt server web z2m-sim
 
 for i in $(seq 1 60); do
-  if curl -fsS -H "X-Local-Key: ${LOCAL_API_KEY}" http://127.0.0.1:18080/api/status >/dev/null 2>&1; then
+  if curl -fsS -H "X-Local-Key: ${LOCAL_API_KEY}" "${BASE}/api/status" >/dev/null 2>&1; then
     break
   fi
   sleep 2
@@ -126,7 +128,7 @@ done
 
 # Laisser le sim republier + le serveur se reconnecter
 sleep 8
-DEVICES_AFTER="$(curl -fsS -H "X-Local-Key: ${LOCAL_API_KEY}" http://127.0.0.1:18080/api/devices)"
+DEVICES_AFTER="$(curl -fsS -H "X-Local-Key: ${LOCAL_API_KEY}" "${BASE}/api/devices")"
 DEVICE_COUNT_AFTER="$(echo "${DEVICES_AFTER}" | grep -oE '"id"' | wc -l | tr -d ' ')"
 echo "appareils avant=${DEVICE_COUNT_BEFORE} après=${DEVICE_COUNT_AFTER}"
 if [[ "${DEVICE_COUNT_AFTER}" -lt 1 ]]; then

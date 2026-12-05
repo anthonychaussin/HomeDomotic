@@ -15,7 +15,7 @@ Android (optionnel) : [`deploy/ANDROID.md`](deploy/ANDROID.md).
 
 1. Raspberry Pi OS 64 bits + Docker  
 2. Home Domotics + PostgreSQL + Mosquitto + Zigbee2MQTT  
-3. Interface web sur `http://<ip-du-pi>:8080`  
+3. Interface web sur `http://<ip-du-pi>:<WEB_PORT>` (souvent `8080` ; un autre port si celui-ci est pris)  
 4. Ouverture **volontaire** de l’appairage Zigbee → premier appareil visible avec son type (si identifiable) et **uniquement** ses commandes supportées  
 
 La **découverte** lit l’inventaire Zigbee2MQTT ; elle **n’active jamais** l’appairage et **n’envoie aucune commande** physique.
@@ -82,7 +82,7 @@ Pour **zstack** : après l’étape 4, éditez `data/zigbee2mqtt/configuration.y
 git clone <url-du-depot> HomeDomotic
 cd HomeDomotic
 
-chmod +x scripts/install-reader.sh scripts/verify-zigbee-adapter.sh scripts/smoke-reader-sim.sh
+chmod +x scripts/install-reader.sh scripts/verify-zigbee-adapter.sh scripts/smoke-reader-sim.sh scripts/test-port-fallback.sh
 
 # Indiquer le chemin by-id dans l’environnement ou dans .env après création
 export ZIGBEE_DEVICE="/dev/serial/by-id/VOTRE_CLE"
@@ -94,10 +94,12 @@ Le script :
 
 - crée `.env` depuis `.env.example` si besoin  
 - **génère** `DB_PASSWORD` et `LOCAL_API_KEY` s’ils sont vides  
+- **détecte** si `WEB_PORT` / `HTTPS_PORT` sont déjà occupés (sans rien tuer) et **écrit** un port libre dans `.env`  
+- **affiche** l’URL finale (`http://<ip>:<WEB_PORT>`)  
 - **vérifie** `ZIGBEE_DEVICE` (échec net si introuvable)  
 - amorce `data/zigbee2mqtt/configuration.yaml`  
 
-Éditez `.env` si besoin (`TZ`, ports). **Aucun secret dans le dépôt.**
+Éditez `.env` si besoin (`TZ`, `WEB_PORT`, `HTTPS_PORT`). **Aucun secret dans le dépôt.**
 
 ### Supabase ?
 
@@ -132,12 +134,13 @@ CI GitHub Actions (`.github/workflows/build-images.yml`) construit AMD64+ARM64 a
 
 ## 6. Premier accès
 
-1. Depuis un navigateur du même réseau : `http://<ip-du-pi>:8080`  
-2. Saisir la valeur `LOCAL_API_KEY` (fichier `.env`)  
-3. Vérifier le statut : MQTT connecté (Réglages / Accueil)
+1. Lire `WEB_PORT` dans `.env` (écrit par `install-reader.sh`, souvent `8080`).  
+2. Depuis un navigateur du même réseau : `http://<ip-du-pi>:<WEB_PORT>`  
+3. Saisir la valeur `LOCAL_API_KEY` (fichier `.env`)  
+4. Vérifier le statut : MQTT connecté (Réglages / Accueil)
 
-Ports publiés sur le LAN : **8080** (web), **8443** (HTTPS Android local).  
-**Non exposés** : MQTT (1883), PostgreSQL (5432), interface Zigbee2MQTT (désactivée).
+Ports publiés sur le LAN : **`WEB_PORT`** (web), **`HTTPS_PORT`** (HTTPS Android local, souvent `8443`).  
+**Non exposés** : MQTT (1883), PostgreSQL (5432), API interne (8081), interface Zigbee2MQTT (désactivée).
 
 ---
 
@@ -158,8 +161,33 @@ La découverte seule ne publie **aucune** commande `set` et n’ouvre pas `permi
 | --- | --- |
 | Clé USB introuvable | `ls -l /dev/serial/by-id/` ; rallonge ; autre port ; vérifier `lsmod \| grep cp210x` (Sonoff) |
 | Broker / MQTT inaccessible | `docker compose -f compose.prod.yaml logs mqtt server` ; `GET /api/status` avec en-tête `X-Local-Key` |
-| Interface inaccessible | Pare-feu Pi ; IP correcte ; `docker compose -f compose.prod.yaml ps` (service `web`) |
+| Port déjà utilisé | Voir section ci-dessous |
+| Interface inaccessible | Pare-feu Pi ; IP correcte ; `WEB_PORT` dans `.env` ; `docker compose -f compose.prod.yaml ps` (service `web`) |
 | Appareil appairé absent | Logs `zigbee2mqtt` ; appareil réinitialisé ; fenêtre d’association encore ouverte ; inventaire `bridge/devices` |
+
+### Port déjà utilisé (ex. 8080 pris)
+
+Fréquent sur un Pi qui fait déjà tourner un autre service web.
+
+1. **Voir qui occupe le port** (ne tue rien) :
+   ```bash
+   ss -ltnp 'sport = :8080'
+   # ou :
+   sudo lsof -nP -iTCP:8080 -sTCP:LISTEN
+   ```
+2. **Laisser `install-reader.sh` choisir** : relancez-le ; s’il détecte `8080` occupé, il écrit un port libre (`8081`, `8888`, …) dans `.env` (`WEB_PORT=…`) et affiche l’URL.
+3. **Changer à la main** : éditez `.env` :
+   ```bash
+   WEB_PORT=8888
+   HTTPS_PORT=8443   # idem si 8443 est pris
+   ```
+   puis :
+   ```bash
+   docker compose -f compose.prod.yaml up -d
+   ```
+4. **Ouvrir ensuite** : `http://<ip-du-pi>:<WEB_PORT>` (la valeur exacte est dans `.env`).
+
+MQTT, PostgreSQL et Zigbee2MQTT **ne sont pas** publiés sur l’hôte : seuls `WEB_PORT` et `HTTPS_PORT` le sont.
 
 ---
 
@@ -205,7 +233,7 @@ Auth : activer Email dans Supabase ; redirect URL `fr.homedomotic.mobile://auth`
 
 ```text
 Zigbee ↔ USB ↔ Zigbee2MQTT ↔ Mosquitto ↔ API ASP.NET ↔ PostgreSQL
-                                         └─ nginx :8080 (SPA React)
+                                         └─ nginx (conteneur :8080) ← publié en WEB_PORT sur le LAN
 ```
 
 Fichiers packaging : `compose.prod.yaml`, `deploy/`, `scripts/install-reader.sh`, `.env.example`, `.github/workflows/build-images.yml`.  
