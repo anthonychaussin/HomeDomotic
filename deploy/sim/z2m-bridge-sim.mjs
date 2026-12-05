@@ -2,7 +2,7 @@
 /**
  * Simulateur Zigbee2MQTT minimal pour tests d'installation.
  * - Publie zigbee2mqtt/bridge/devices (retain) depuis une fixture JSON
- * - Écoute les topics */set et journalise FORBIDDEN_SET si une commande apparaît
+ * - Écoute les topics .../set et journalise FORBIDDEN_SET si une commande apparaît
  *   (la découverte HomeDomotic ne doit rien publier ici)
  * Aucune clé USB, aucun permit_join.
  */

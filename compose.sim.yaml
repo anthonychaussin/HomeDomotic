@@ -1,5 +1,6 @@
 # Environnement de test isolé — SANS clé Zigbee, SANS Zigbee2MQTT réel.
-# Ports décalés (18080) pour ne pas heurter une install existante.
+# Projet Compose dédié (name) + ports/volumes dédiés : ne touche PAS à l'install
+# de dev/prod (compose.yaml / compose.prod.yaml) ni au Pi.
 name: homedomotic-sim
 
 services:
@@ -9,6 +10,8 @@ services:
       POSTGRES_DB: homedomotic
       POSTGRES_USER: homedomotic
       POSTGRES_PASSWORD: ${DB_PASSWORD:-sim_test_db_password_change}
+    volumes:
+      - sim_postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U homedomotic"]
       interval: 3s
@@ -19,6 +22,7 @@ services:
     image: eclipse-mosquitto:2
     volumes:
       - ./deploy/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - sim_mqtt_data:/mosquitto/data
     networks: [sim]
 
   server:
@@ -34,6 +38,8 @@ services:
       LOCAL_API_KEY: ${LOCAL_API_KEY:-sim_test_local_key_16chars}
       MQTT_HOST: mqtt
       MQTT_PORT: "1883"
+    volumes:
+      - sim_server_data:/app/data
     depends_on:
       db: { condition: service_healthy }
       mqtt: { condition: service_started }
@@ -55,15 +61,25 @@ services:
     image: node:22-bookworm-slim
     working_dir: /sim
     volumes:
+      # Deux mounts de répertoires (pas de fichier sur un FS en lecture seule)
       - ./deploy/sim:/sim:ro
-      - ./tests/HomeDomotic.Tests/fixtures/z2m-bridge-devices.json:/sim/devices.json:ro
+      - ./tests/HomeDomotic.Tests/fixtures:/fixtures:ro
     command: ["node", "z2m-bridge-sim.mjs"]
     environment:
       MQTT_URL: mqtt://mqtt:1883
-      DEVICES_FILE: /sim/devices.json
+      DEVICES_FILE: /fixtures/z2m-bridge-devices.json
     depends_on: [mqtt]
     networks: [sim]
 
+volumes:
+  sim_postgres_data:
+    name: homedomotic_sim_postgres_data
+  sim_mqtt_data:
+    name: homedomotic_sim_mqtt_data
+  sim_server_data:
+    name: homedomotic_sim_server_data
+
 networks:
   sim:
+    name: homedomotic_sim_net
     driver: bridge
