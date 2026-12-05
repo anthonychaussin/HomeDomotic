@@ -1,41 +1,71 @@
 # Instructions pour les agents IA
 
-Lire `README.md` pour le but, l'architecture, les limites et les commandes de démarrage. Ce fichier s'applique à tout le projet ; les `AGENTS.md` des dossiers précisent les règles locales.
+**Source de vérité installation lecteur** : [`README.md`](README.md). Ce fichier guide un agent pour installer le projet de bout en bout **sans contredire** le README. Les `AGENTS.md` des sous-dossiers précisent les règles locales de code.
 
-## Carte du projet
+## Carte du projet (rappel)
 
-- `src/HomeDomotic.Domain/` : règles, validations et modèles métier typés ; aucune dépendance à un autre projet.
-- `src/HomeDomotic.Application/` : cas d'usage et interfaces des adaptateurs ; dépend uniquement de Domain.
-- `src/HomeDomotic.Infrastructure/` : PostgreSQL, MQTT, Supabase, météo et présence réseau ; dépend de Application.
-- `src/HomeDomotic.Server/` : API ASP.NET Core (API pure + assets partagés `labels.json` / plan), configuration des services et hébergement ; dépend de Infrastructure.
-- `web/` : interface locale React (Vite + TypeScript + Tailwind + HeroUI), image nginx du profile `pi` (port 8080).
-- `tests/HomeDomotic.Tests/` : tests métier, applicatifs et PostgreSQL local facultatif.
-- `android/` : application Android native Kotlin qui accède à Supabase avec Auth et RLS.
-- `shared/labels.json` : table de libellés / icônes partagée web–Android (sync via `scripts/sync-labels.ps1`).
-- `supabase/schema.sql` : tables de commandes, configuration partagée, simulation et politiques du projet Supabase distant, distinct de PostgreSQL local.
-- `zigbee2mqtt/`, `compose.yaml` et `mosquitto.conf` : réseau Zigbee et services Docker du Raspberry Pi.
+- `src/HomeDomotic.{Domain,Application,Infrastructure,Server}` — clean architecture  
+- `web/` — SPA React (nginx)  
+- `android/` — app Kotlin (Auth Supabase publishable + LAN HTTPS)  
+- `supabase/migrations/` — schéma distant + RLS  
+- `compose.prod.yaml` — package lecteur (images `ghcr.io/anthonychaussin/...`)  
+- `scripts/` — install, Zigbee, Supabase, smoke sim  
 
-## Travail transversal
+## Installer pour un utilisateur (ordre exact)
 
-- À chaque ajout ou identification, enregistrer un nom humain persistant et vérifier sa relecture dans l’API utilisée par l’interface. Choisir un nom par usage, pièce ou modèle, préserver les noms explicites et les identifiants techniques. Qualifier une identification incertaine de « probable » jusqu’à confirmation.
+1. **Prérequis machine** : Docker + Compose ; accès SSH au Pi ou shell local ; `curl` ; réseau.  
+2. **Demander à l’humain** (ne pas inventer) :  
+   - Personal Access Token Supabase + org id (ou projet déjà créé → `SUPABASE_PROJECT_REF`)  
+   - Chemin USB coordinateur : sortie réelle de `ls -l /dev/serial/by-id/`  
+   - Acceptation du port web proposé si 8080 est pris  
+   - UUID utilisateur Auth après inscription (pour le foyer)  
+3. Cloner le dépôt `anthonychaussin/<repo>` (nom exact à confirmer).  
+4. `chmod +x scripts/*.sh`  
+5. `./scripts/setup-supabase.sh` puis Auth Dashboard (URLs) puis `./scripts/setup-supabase-home.sh`  
+6. `export ZIGBEE_DEVICE=...` puis `./scripts/install-reader.sh`  
+7. `docker compose -f compose.prod.yaml up -d --build`  
+8. Vérifier `http://<ip>:<WEB_PORT>` + `LOCAL_API_KEY` + `/api/status` (`mqttConnected`, `cloudEnabled`)  
 
-- Respecter le sens des références `Server → Infrastructure → Application → Domain`. Ajouter les interfaces dans Application quand un cas d'usage a besoin d'un adaptateur ; ne pas injecter un service HTTP, SQL ou MQTT dans Domain ou Application.
-- Aligner les espaces de noms sur les projets `HomeDomotic.Domain`, `HomeDomotic.Application`, `HomeDomotic.Infrastructure` et `HomeDomotic.Server`. Éviter les références circulaires et les types métier dans Server.
-- Faire porter la validation et les transitions métier par des objets typés. Réserver `JsonElement` aux valeurs JSON du contrat et aux frontières ; garder les adaptateurs responsables de la sérialisation.
-- Garder les routes et tâches hébergées minces : elles délèguent aux cas d'usage. Préserver l'encapsulation, des responsabilités courtes et des dépendances explicites par constructeur.
+Détails commandes / dépannage : **README.md**.
 
-- Avant de modifier un échange entre composants, suivre le trajet complet : action locale ou Android → serveur → MQTT → Zigbee2MQTT, puis état remonté → serveur → bases locale et distante. Vérifier les deux extrémités du contrat.
-- Garder le fonctionnement local indépendant de Supabase. Ne pas assimiler une publication MQTT à une confirmation physique de l'action.
-- Utiliser les exemples de configuration comme modèles. Ne jamais inscrire une clé, un mot de passe, un jeton ou une donnée du réseau Zigbee dans la documentation ou les fichiers suivis. `.env`, `android/mobile-config.properties` et les données du coordinateur sont locaux.
-- Ne pas exposer le port 8080 à Internet. Le broker accepte des connexions anonymes dans le réseau Docker ; son port publié sur l'hôte est limité à `127.0.0.1` par `compose.yaml`.
-- Les commandes d'appareils peuvent avoir un effet physique. Pour une vérification, préférer la compilation et les contrôles sans matériel ; n'envoyer une commande réelle que si la tâche le demande.
-- Mettre à jour le `README.md` et les guides concernés lorsqu'une évolution change l'architecture, un contrat, une limite ou une procédure.
+## Ce que l’agent ne doit JAMAIS faire
 
-## Vérifications utiles
+- Deviner un périphérique série (`/dev/ttyUSB0` au hasard)  
+- Ouvrir l’appairage Zigbee / `permit_join` sans demande explicite de l’humain  
+- Exposer MQTT, Postgres, API `:8081` ou l’UI Z2M sur le LAN/Internet  
+- Mettre `SUPABASE_SECRET_KEY`, `service_role`, `LOCAL_API_KEY`, token PAT dans web, APK, dépôt, logs, tickets  
+- Utiliser le projet Supabase / l’organisation / les credentials d’Anthony ou d’un tiers  
+- Appeler des outils MCP Supabase pour « configurer le lecteur »  
+- `docker compose down -v`, supprimer des volumes, ou effacer `data/zigbee2mqtt` sans **accord explicite**  
+- `git push`, publier des images, ou déployer sans instruction claire  
 
-- Serveur : `dotnet build HomeDomotic.slnx` avec le SDK .NET 11 défini dans `global.json`.
-- Tests : `dotnet test HomeDomotic.slnx -p:UseAppHost=false`. Le test PostgreSQL utilise une base de développement temporaire lorsque `HOMEDOMOTIC_TEST_DB` est défini.
-- Android : depuis `android/`, `./gradlew.bat assembleDebug` sous Windows, avec JDK 17 ou supérieur et SDK Android 36.
-- Compose : `docker compose config` depuis la racine, avec les variables nécessaires renseignées.
+## Vérifications après chaque étape
 
-Pour les changements de la file distante, tester le schéma et RLS sur un projet Supabase de développement avec deux foyers. Ne jamais vérifier en envoyant une commande réelle au matériel sans demande explicite.
+| Étape | Critère |
+| --- | --- |
+| Docker | `docker compose version` OK |
+| Supabase setup | `.env` a URL+SECRET ; `mobile-config.properties` a publishable seulement ; `chmod 600` |
+| Home | `SUPABASE_HOME_ID` UUID dans `.env` |
+| Zigbee | `verify-zigbee-adapter.sh` exit 0 |
+| Ports | `WEB_PORT`/`HTTPS_PORT` écrits ; URL affichée |
+| Compose | `ps` healthy ; pas de publish 1883/5432/8081 |
+| Web | HTTP 200 + API avec `X-Local-Key` ; sans clé ≠ 200 |
+| Cloud flag | `/api/status` → `cloudEnabled: true` |
+
+## Critères de réussite
+
+- Stack up, web accessible sur le `WEB_PORT` retenu  
+- MQTT connecté, inventaire Zigbee visible après découverte (sans commande set)  
+- Relais Supabase actif (`cloudEnabled`)  
+- Aucun secret privilégié hors `.env` serveur  
+
+## Travail code (hors install)
+
+- Respecter Domain ← Application ← Infrastructure ← Server  
+- Ne pas committer `.env`, `android/mobile-config.properties`, données coordinateur  
+- Avant changement de contrat distant : aligner migration SQL, `RemoteCommandWorker`, `SupabaseApi.kt`  
+- Vérifs utiles : `dotnet test HomeDomotic.slnx -p:UseAppHost=false` ; `docker compose -f compose.prod.yaml config` ; `./scripts/smoke-reader-sim.sh`  
+
+## Validation réelle vs simulation
+
+Présenter honnêtement : smoke/sim et `supabase start` = **simulation** ; builds ARM64 buildx = **émulation** ; Pi + dongle USB = **non validé ici** si pas de matériel.
