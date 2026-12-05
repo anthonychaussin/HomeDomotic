@@ -9,7 +9,7 @@ services:
     environment:
       POSTGRES_DB: homedomotic
       POSTGRES_USER: homedomotic
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-sim_test_db_password_change}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Définir DB_PASSWORD pour compose.sim}
     volumes:
       - sim_postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -34,8 +34,8 @@ services:
       ASPNETCORE_URLS: http://+:8081
       LOCAL_HTTP_PORT: "8081"
       LOCAL_HTTPS_PORT: "0"
-      ConnectionStrings__Local: Host=db;Database=homedomotic;Username=homedomotic;Password=${DB_PASSWORD:-sim_test_db_password_change}
-      LOCAL_API_KEY: ${LOCAL_API_KEY:-sim_test_local_key_16chars}
+      ConnectionStrings__Local: Host=db;Database=homedomotic;Username=homedomotic;Password=${DB_PASSWORD:?Définir DB_PASSWORD}
+      LOCAL_API_KEY: ${LOCAL_API_KEY:?Définir LOCAL_API_KEY}
       MQTT_HOST: mqtt
       MQTT_PORT: "1883"
     volumes:

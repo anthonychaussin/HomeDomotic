@@ -57,8 +57,12 @@ Prérequis : .NET 11 SDK et Docker. Copier `.env.example` vers `.env` et choisir
 
 ```powershell
 docker compose up -d db mqtt
-$env:ConnectionStrings__Local='Host=localhost;Database=homedomotic;Username=homedomotic;Password=choose-a-database-password'
-$env:LOCAL_API_KEY='choose-a-long-random-local-key'
+# Utiliser les valeurs de votre .env local (jamais de mot de passe en clair dans la doc) :
+# $env:ConnectionStrings__Local='Host=localhost;Database=homedomotic;Username=homedomotic;Password=<DB_PASSWORD>'
+# $env:LOCAL_API_KEY='<LOCAL_API_KEY>'
+$env:ConnectionStrings__Local = "Host=localhost;Database=homedomotic;Username=homedomotic;Password=$env:DB_PASSWORD"
+$env:LOCAL_API_KEY = $env:LOCAL_API_KEY
+
 dotnet run --project src/HomeDomotic.Server --urls http://localhost:8080
 ```
 

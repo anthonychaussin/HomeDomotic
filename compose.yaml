@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: homedomotic
       POSTGRES_USER: homedomotic
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-dev_only_change_me}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Définir DB_PASSWORD dans l’environnement ou .env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -45,8 +45,8 @@ services:
       LOCAL_HTTP_PORT: 8081
       LOCAL_HTTPS_PORT: 8443
       LOCAL_CERT_PATH: /app/data/local.pfx
-      ConnectionStrings__Local: Host=127.0.0.1;Database=homedomotic;Username=homedomotic;Password=${DB_PASSWORD:-dev_only_change_me}
-      LOCAL_API_KEY: ${LOCAL_API_KEY:-dev_only_change_this_key_now}
+      ConnectionStrings__Local: Host=127.0.0.1;Database=homedomotic;Username=homedomotic;Password=${DB_PASSWORD:?Définir DB_PASSWORD}
+      LOCAL_API_KEY: ${LOCAL_API_KEY:?Définir LOCAL_API_KEY (16+ caractères)}
       MQTT_HOST: 127.0.0.1
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}

@@ -8,8 +8,15 @@ cd "$ROOT"
 source "$ROOT/scripts/lib/ports.sh"
 
 COMPOSE=(docker compose -p homedomotic-sim -f compose.sim.yaml)
-export DB_PASSWORD="${DB_PASSWORD:-sim_test_db_password_change}"
-export LOCAL_API_KEY="${LOCAL_API_KEY:-sim_test_local_key_16chars}"
+gen_test_secret() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex 16
+  else
+    head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'
+  fi
+}
+export DB_PASSWORD="${DB_PASSWORD:-$(gen_test_secret)}"
+export LOCAL_API_KEY="${LOCAL_API_KEY:-$(gen_test_secret)}"
 export IMAGE_TAG="${IMAGE_TAG:-sim}"
 
 PREFERRED=18080

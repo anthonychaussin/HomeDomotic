@@ -10,8 +10,16 @@ COMPOSE=(docker compose -p homedomotic-sim -f compose.sim.yaml)
 
 echo "== Smoke simulation découverte (pas d'appairage réel) =="
 
-export DB_PASSWORD="${DB_PASSWORD:-sim_test_db_password_change}"
-export LOCAL_API_KEY="${LOCAL_API_KEY:-sim_test_local_key_16chars}"
+# Secrets de test générés à l’exécution (jamais de littéral versionné détectable par les scanners)
+gen_test_secret() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex 16
+  else
+    head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'
+  fi
+}
+export DB_PASSWORD="${DB_PASSWORD:-$(gen_test_secret)}"
+export LOCAL_API_KEY="${LOCAL_API_KEY:-$(gen_test_secret)}"
 export IMAGE_TAG="${IMAGE_TAG:-sim}"
 export WEB_PORT="${WEB_PORT:-18080}"
 BASE="http://127.0.0.1:${WEB_PORT}"
