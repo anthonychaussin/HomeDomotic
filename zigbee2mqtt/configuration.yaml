@@ -1,0 +1,21 @@
+homeassistant: false
+permit_join: false
+mqtt:
+  base_topic: zigbee2mqtt
+  server: mqtt://mqtt:1883
+serial:
+  port: /dev/zigbee
+  adapter: ember
+frontend:
+  enabled: false
+availability:
+  enabled: true
+advanced:
+  channel: 11
+  # Ne pas republier d'anciennes mesures lors d'un redémarrage.
+  cache_state_send_on_startup: false
+device_options:
+  # Une température n'apparaît dans MQTT que si l'appareil l'a rapportée.
+  filtered_cache:
+    - temperature
+    - humidity

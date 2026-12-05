@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "source": "shared/labels.json",
+  "triggers": {
+    "device.changed": { "label": "Appareil", "icon": "device", "card": "Quand un appareil change" },
+    "clock.at": { "label": "Horaire", "icon": "clock", "card": "À une heure précise" },
+    "sunrise": { "label": "Lever du soleil", "icon": "sun", "card": "Au lever du soleil" },
+    "sunset": { "label": "Coucher du soleil", "icon": "sunset", "card": "Au coucher du soleil" },
+    "manual.only": { "label": "Manuel", "icon": "hand", "card": "Lancement manuel" },
+    "network.enter": { "label": "Arrivée", "icon": "arrive", "card": "Quand un téléphone arrive" },
+    "network.leave": { "label": "Départ", "icon": "leave", "card": "Quand un téléphone part" },
+    "network.quiet_departure": { "label": "Départ calme", "icon": "leave", "card": "Après un départ confirmé" },
+    "light.turned_on": { "label": "Lumière", "icon": "bulb", "card": "Quand une lumière s’allume" },
+    "sensor.lux": { "label": "Lux", "icon": "lux", "card": "Selon la luminosité" },
+    "return.motion": { "label": "Mouvement", "icon": "motion", "card": "Passage détecté" },
+    "solar.check": { "label": "Solaire", "icon": "sun", "card": "Vérification solaire" },
+    "weather.updated": { "label": "Météo", "icon": "sun", "card": "Météo mise à jour" },
+    "mode.changed": { "label": "Mode", "icon": "hand", "card": "Changement de mode" }
+  },
+  "actions": {
+    "device.set": { "label": "Régler un appareil", "icon": "device", "card": "Régler un appareil" },
+    "room.lights": { "label": "Lumières pièce", "icon": "bulb", "card": "Allumer ou éteindre une pièce" },
+    "room.shutters": { "label": "Volets pièce", "icon": "cover", "card": "Ouvrir ou fermer les volets" },
+    "home.lights.off": { "label": "Éteindre la maison", "icon": "bulb", "card": "Éteindre toutes les lumières" },
+    "home.alert": { "label": "Alerte foyer", "icon": "hand", "card": "Envoyer une alerte foyer" },
+    "home.lights_off_except_room": { "label": "Éteindre sauf une pièce", "icon": "bulb", "card": "Éteindre sauf une pièce" },
+    "room.lights_off_elsewhere": { "label": "Éteindre les autres pièces", "icon": "bulb", "card": "Éteindre les autres pièces détectées" },
+    "room.lights_off_for_sensor": { "label": "Éteindre si la pièce est vide", "icon": "bulb", "card": "Éteindre après absence confirmée" },
+    "wait.delay": { "label": "Petite pause", "icon": "clock", "card": "Attendre quelques secondes" },
+    "light.wake": { "label": "Réveil lumineux", "icon": "sun", "card": "Réveil lumineux progressif" },
+    "light.ramp": { "label": "Rampe lumineuse", "icon": "lux", "card": "Rampe de luminosité" },
+    "light.start_level": { "label": "Allumer doucement", "icon": "bulb", "card": "Allumer à un niveau" },
+    "light.default_white": { "label": "Blanc solaire", "icon": "sun", "card": "Blanc selon le soleil" },
+    "light.fade_off": { "label": "Extinction progressive", "icon": "bulb", "card": "Éteindre progressivement" },
+    "wait.event": { "label": "Attendre", "icon": "clock", "card": "Attendre un événement" },
+    "return.arm": { "label": "Mémoriser l’arrivée", "icon": "arrive", "card": "Démarrer le parcours retour" },
+    "return.consume": { "label": "Enregistrer le passage", "icon": "motion", "card": "Valider le passage" },
+    "return.finish": { "label": "Clôturer le parcours", "icon": "hand", "card": "Terminer le parcours retour" },
+    "return.cancel": { "label": "Annuler le parcours retour", "icon": "leave", "card": "Annuler le parcours retour" },
+    "home.end_return": { "label": "Clore le parcours retour", "icon": "leave", "card": "Clore le parcours retour" },
+    "cover.open_on_return": { "label": "Ouvrir si retour en cours", "icon": "cover", "card": "Ouvrir un volet au retour" },
+    "cover.open_for_sun": { "label": "Ouvrir pour le jour", "icon": "sun", "card": "Ouvrir pour le soleil" },
+    "cover.close_unless_closed": { "label": "Fermer si encore ouvert", "icon": "cover", "card": "Fermer si encore ouvert" },
+    "session.set": { "label": "Séance", "icon": "hand", "card": "Démarrer ou finir une séance" },
+    "mode.set": { "label": "Changer de mode", "icon": "clock", "card": "Changer le mode du foyer" },
+    "room.regulate_lux": { "label": "Réguler la luminosité", "icon": "lux", "card": "Réguler la luminosité d’une pièce" }
+  },
+  "conditions": {
+    "device.value": { "label": "État appareil", "icon": "device", "card": "Si un appareil a une valeur" },
+    "weather.value": { "label": "Météo", "icon": "sun", "card": "Si la météo correspond" },
+    "mode": { "label": "Mode", "icon": "hand", "card": "Si le mode est…" },
+    "day.profile": { "label": "Profil du jour", "icon": "clock", "card": "Si le profil du jour est…" },
+    "network.presence": { "label": "Présence réseau", "icon": "arrive", "card": "Si un téléphone est présent" },
+    "session.active": { "label": "Séance active", "icon": "hand", "card": "Si une séance est active" },
+    "home.quiet": { "label": "Maison calme", "icon": "leave", "card": "Si la maison est calme" },
+    "return.pending": { "label": "Retour en cours", "icon": "arrive", "card": "Si un retour est en cours" },
+    "return.protected": { "label": "Hors retour", "icon": "leave", "card": "Sauf pendant un retour" },
+    "room.presence": { "label": "Présence pièce", "icon": "motion", "card": "Si présence dans une pièce" },
+    "sun.after": { "label": "Après lever", "icon": "sun", "card": "Après le lever du soleil" },
+    "event.kind": { "label": "Type d’événement", "icon": "device", "card": "Si l’événement est…" },
+    "time.window": { "label": "Fenêtre horaire", "icon": "clock", "card": "Dans une plage horaire" }
+  },
+  "flowCards": {
+    "note": "Amorce Homey-like : libellés « card » ci-dessus. Génération Domain complète après stabilisation des triggers (P1c).",
+    "groups": [
+      { "id": "when", "label": "Quand", "kindsKey": "triggers" },
+      { "id": "and", "label": "Si", "kindsKey": "conditions" },
+      { "id": "then", "label": "Alors", "kindsKey": "actions" }
+    ]
+  }
+}

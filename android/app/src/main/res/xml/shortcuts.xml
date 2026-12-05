@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stub U7 : raccourci launcher vers l’app ; scènes dynamiques plus tard. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_home"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_open_short"
+        android:shortcutLongLabel="@string/shortcut_open_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="fr.homedomotic.mobile"
+            android:targetClass="fr.homedomotic.mobile.MainActivity" />
+    </shortcut>
+</shortcuts>

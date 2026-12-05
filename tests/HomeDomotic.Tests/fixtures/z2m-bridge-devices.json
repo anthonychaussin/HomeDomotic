@@ -1,0 +1,203 @@
+[
+  {
+    "ieee_address": "0xaabbccddeeff0001",
+    "friendly_name": "volet-salon",
+    "type": "Router",
+    "model_id": "MOT-C1ZxxC/F",
+    "definition": {
+      "model": "MOT-C1ZxxC/F",
+      "exposes": [
+        {
+          "type": "cover",
+          "features": [
+            { "type": "enum", "name": "state", "property": "state", "access": 3, "values": ["OPEN", "CLOSE", "STOP"] },
+            { "type": "numeric", "name": "position", "property": "position", "access": 7, "value_min": 0, "value_max": 100 }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0002",
+    "friendly_name": "volet-sans-position",
+    "type": "Router",
+    "model_id": "COVER-BASIC",
+    "definition": {
+      "exposes": [
+        {
+          "type": "cover",
+          "features": [
+            { "type": "enum", "property": "state", "access": 2, "values": ["OPEN", "CLOSE", "STOP"] }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0003",
+    "friendly_name": "ampoule-salon",
+    "type": "Router",
+    "model_id": "LED123",
+    "definition": {
+      "exposes": [
+        {
+          "type": "light",
+          "features": [
+            { "type": "binary", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF" },
+            { "type": "numeric", "property": "brightness", "access": 7, "value_min": 0, "value_max": 254 },
+            { "type": "numeric", "property": "color_temp", "access": 7, "value_min": 153, "value_max": 500 },
+            { "type": "numeric", "property": "temperature", "access": 1, "unit": "°C" }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0004",
+    "friendly_name": "prise-ou-interrupteur",
+    "type": "Router",
+    "model_id": "SWITCH-ONOFF",
+    "definition": {
+      "exposes": [
+        {
+          "type": "switch",
+          "features": [
+            { "type": "binary", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF" }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0005",
+    "friendly_name": "telecommande-1",
+    "type": "EndDevice",
+    "model_id": "REMOTE-BTN",
+    "definition": {
+      "exposes": [
+        { "type": "enum", "property": "action", "access": 1, "values": ["on", "off", "brightness_move_up", "brightness_stop"] },
+        { "type": "numeric", "property": "battery", "access": 1, "unit": "%", "value_min": 0, "value_max": 100 }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0006",
+    "friendly_name": "double-prise",
+    "type": "Router",
+    "model_id": "PLUG-2CH",
+    "definition": {
+      "exposes": [
+        {
+          "type": "switch",
+          "endpoint": "l1",
+          "features": [
+            { "type": "binary", "property": "state_l1", "access": 7, "value_on": "ON", "value_off": "OFF", "endpoint": "l1" }
+          ]
+        },
+        {
+          "type": "switch",
+          "endpoint": "l2",
+          "features": [
+            { "type": "binary", "property": "state_l2", "access": 7, "value_on": "ON", "value_off": "OFF", "endpoint": "l2" }
+          ]
+        },
+        { "type": "numeric", "property": "power", "access": 1, "unit": "W" }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0010",
+    "friendly_name": "aquarium-nous",
+    "type": "Router",
+    "model_id": "A7Z",
+    "manufacturer": "NOUS",
+    "definition": {
+      "model": "A7Z",
+      "vendor": "NOUS",
+      "exposes": [
+        {
+          "type": "switch",
+          "features": [
+            { "type": "binary", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF" }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0011",
+    "friendly_name": "capteur-sonoff",
+    "type": "EndDevice",
+    "model_id": "SNZB-02P",
+    "definition": {
+      "model": "SNZB-02P",
+      "vendor": "SONOFF",
+      "exposes": [
+        { "type": "numeric", "property": "temperature", "access": 1, "unit": "°C" },
+        { "type": "numeric", "property": "humidity", "access": 1, "unit": "%" },
+        { "type": "numeric", "property": "battery", "access": 1, "unit": "%" }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0012",
+    "friendly_name": "radar-hobeian",
+    "type": "EndDevice",
+    "model_id": "ZG-204ZK",
+    "definition": {
+      "model": "ZG-204ZK",
+      "vendor": "HOBEIAN",
+      "exposes": [
+        { "type": "binary", "property": "occupancy", "access": 1, "value_on": true, "value_off": false },
+        { "type": "numeric", "property": "illuminance", "access": 1, "unit": "lx" },
+        { "type": "numeric", "property": "fading_time", "access": 7, "value_min": 0, "value_max": 600 }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0013",
+    "friendly_name": "linky",
+    "type": "Router",
+    "model_id": "ZLinky_TIC",
+    "definition": {
+      "model": "ZLinky_TIC",
+      "vendor": "LiXee",
+      "exposes": [
+        { "type": "numeric", "property": "current_summ_delivered", "access": 1, "unit": "kWh" },
+        { "type": "text", "property": "active_register_tier_delivered", "access": 1 }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0014",
+    "friendly_name": "telecommande-profalux",
+    "type": "EndDevice",
+    "model_id": "MAI-ZTM20C",
+    "definition": {
+      "model": "MAI-ZTM20C",
+      "vendor": "Profalux",
+      "exposes": [
+        { "type": "enum", "property": "action", "access": 1, "values": ["up", "down", "stop"] }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0015",
+    "friendly_name": "conflit-modele-prise",
+    "type": "Router",
+    "model_id": "A7Z",
+    "definition": {
+      "model": "A7Z",
+      "vendor": "NOUS",
+      "exposes": [
+        { "type": "numeric", "property": "temperature", "access": 1, "unit": "°C" }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x00158d00000000aa",
+    "friendly_name": "Coordinator",
+    "type": "Coordinator",
+    "definition": { "exposes": [] }
+  }
+]

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80.2" role="img" aria-labelledby="title description">
+  <title id="title">Plan simplifié de l’appartement</title>
+  <desc id="description">Séjour-cuisine, chambre avec espace bureau ouvert, porte depuis le séjour, porte-fenêtre et volet sur la terrasse, salle de bains avec baignoire et entrée.</desc>
+  <defs>
+    <pattern id="terrace-lines" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="3" height="3" fill="#f4e9e1"/>
+      <path d="M0 0V3" stroke="#decfc5" stroke-width=".28"/>
+    </pattern>
+    <style>
+      .wall{fill:none;stroke:#503d42;stroke-width:1.35;stroke-linecap:square;stroke-linejoin:round}
+      .outside{fill:none;stroke:#423439;stroke-width:2.3;stroke-linejoin:round}
+      .door{fill:none;stroke:#ac7d83;stroke-width:.38}
+      .furniture{fill:none;stroke:#b8a4a0;stroke-width:.42}
+      .room-name{font:700 2.1px system-ui,sans-serif;fill:#512f3c;text-anchor:middle;letter-spacing:.02em}
+      .small-name{font:600 1.25px system-ui,sans-serif;fill:#755763;text-anchor:middle}
+    </style>
+  </defs>
+
+  <rect width="100" height="80.2" fill="#fffaf7"/>
+  <rect x="66" y="40" width="26" height="30" fill="url(#terrace-lines)"/>
+  <path d="M18 5H47V26H18Z" fill="#f8e8e9"/>
+  <path d="M47 5H78V40H40V26H47Z" fill="#f7e5ed"/>
+  <path d="M18 26H40V40H18Z" fill="#f8eee6"/>
+  <path d="M18 40H66V70H18Z" fill="#fff2e8"/>
+
+  <path class="outside" d="M18 5H78V40M66 40V70H18V38M18 31V5"/>
+  <path class="outside" d="M66 40H68M76 40H92V70H66"/>
+  <path class="wall" d="M47 5V26M18 26H29M35 26H47M18 40H29M36 40H58M64 40H66M40 26V40"/>
+  <path class="wall" d="M66 40V48M66 61V70"/>
+  <path d="M65.5 48V61M66.5 48V61" stroke="#a6bac0" stroke-width=".35"/>
+  <path d="M68.2 39.5H75.8M68.2 40.5H75.8" fill="none" stroke="#90b0b8" stroke-width=".35"/>
+  <path d="M68.2 41.2H75.8M69 40.9V41.5M70 40.9V41.5M71 40.9V41.5M72 40.9V41.5M73 40.9V41.5M74 40.9V41.5M75 40.9V41.5" fill="none" stroke="#986b79" stroke-width=".23"/>
+  <path d="M18 31V38" stroke="#fffaf7" stroke-width="2.6"/>
+  <path class="door" d="M18 38A7 7 0 0 0 25 31M29 26A6 6 0 0 1 35 20M29 40A7 7 0 0 0 36 33M58 34A6 6 0 0 1 64 40M58 40V34"/>
+
+  <rect class="furniture" x="56" y="9" width="17" height="12" rx=".8"/>
+  <path class="furniture" d="M56 12H73M59 9V12M65 9V12"/>
+  <rect class="furniture" x="20.8" y="7.8" width="8" height="8" rx="1"/>
+  <circle class="furniture" cx="35.5" cy="10.5" r="2.2"/>
+  <rect class="furniture" x="40.7" y="6.4" width="5.6" height="17.9" rx="2.3"/>
+  <rect class="furniture" x="41.2" y="7" width="4.6" height="16.7" rx="2"/>
+  <circle class="furniture" cx="43.5" cy="9" r=".35"/>
+  <rect class="furniture" x="41" y="28.8" width="5.2" height="2.3" rx=".3"/>
+  <circle class="furniture" cx="43.6" cy="33" r="1"/>
+  <path class="furniture" d="M20.5 59H31V67H20.5ZM20.5 62H31M25.5 59V67M52 55H62V63H52Z"/>
+  <path class="furniture" d="M40 59H48M44 55V63"/>
+
+  <text class="room-name" x="29" y="19">Salle de bains</text>
+  <text class="small-name" x="43.5" y="17" transform="rotate(-90 43.5 17)">Baignoire</text>
+  <text class="small-name" x="43.5" y="36.6">Bureau</text>
+  <text class="room-name" x="62.5" y="27">Chambre</text>
+  <text class="room-name" x="32.5" y="33">Entrée</text>
+  <text class="room-name" x="43" y="49">Séjour · cuisine</text>
+  <text class="room-name" x="79" y="55">Terrasse</text>
+</svg>
