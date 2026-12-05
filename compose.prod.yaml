@@ -1,0 +1,99 @@
+# Package lecteur — Home Domotics + PostgreSQL + Mosquitto + Zigbee2MQTT
+# Réseau bridge : seuls 8080 (web) et 8443 (HTTPS Android local) sont publiés sur le LAN.
+# MQTT, Z2M et PostgreSQL restent internes. Images construites localement (non publiées).
+#
+# Prérequis : fichier .env (voir .env.example) et ZIGBEE_DEVICE = /dev/serial/by-id/...
+# Démarrage : ./scripts/install-reader.sh   puis   docker compose -f compose.prod.yaml up -d --build
+
+name: homedomotic
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: homedomotic
+      POSTGRES_USER: homedomotic
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Définir DB_PASSWORD dans .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U homedomotic"]
+      interval: 5s
+      retries: 12
+    restart: unless-stopped
+    networks: [internal]
+
+  mqtt:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./deploy/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt_data:/mosquitto/data
+    restart: unless-stopped
+    networks: [internal]
+
+  zigbee2mqtt:
+    image: ghcr.io/koenkk/zigbee2mqtt:2
+    devices:
+      - "${ZIGBEE_DEVICE}:/dev/zigbee"
+    volumes:
+      # Données persistantes (réseau Zigbee). configuration.yaml est amorcée par install-reader.sh
+      - ./data/zigbee2mqtt:/app/data
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+    depends_on: [mqtt]
+    restart: unless-stopped
+    networks: [internal]
+
+  server:
+    image: homedomotic-server:${IMAGE_TAG:-local}
+    build:
+      context: ./src
+      dockerfile: HomeDomotic.Server/Dockerfile
+    environment:
+      ASPNETCORE_URLS: http://+:8081
+      LOCAL_HTTP_PORT: "8081"
+      LOCAL_HTTPS_PORT: "8443"
+      LOCAL_CERT_PATH: /app/data/local.pfx
+      ConnectionStrings__Local: Host=db;Database=homedomotic;Username=homedomotic;Password=${DB_PASSWORD}
+      LOCAL_API_KEY: ${LOCAL_API_KEY:?Définir LOCAL_API_KEY dans .env}
+      MQTT_HOST: mqtt
+      MQTT_PORT: "1883"
+      TZ: ${TZ:-Europe/Paris}
+      # Optionnel — accès distant Android hors LAN (voir README). Laisser vide pour un usage 100 % local.
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+      SUPABASE_HOME_ID: ${SUPABASE_HOME_ID:-}
+    volumes:
+      - server_data:/app/data
+    ports:
+      - "${HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-8443}:8443"
+    depends_on:
+      db: { condition: service_healthy }
+      mqtt: { condition: service_started }
+    restart: unless-stopped
+    networks: [internal]
+
+  web:
+    image: homedomotic-web:${IMAGE_TAG:-local}
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        NGINX_CONF: deploy/nginx.prod.conf
+    # Le Dockerfile web copie nginx.conf local ; on remplace par le conf prod au runtime :
+    volumes:
+      - ./deploy/nginx.prod.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-8080}:8080"
+    depends_on: [server]
+    restart: unless-stopped
+    networks: [internal]
+
+volumes:
+  postgres_data:
+  mqtt_data:
+  server_data:
+
+networks:
+  internal:
+    driver: bridge

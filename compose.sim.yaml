@@ -1,0 +1,69 @@
+# Environnement de test isolé — SANS clé Zigbee, SANS Zigbee2MQTT réel.
+# Ports décalés (18080) pour ne pas heurter une install existante.
+name: homedomotic-sim
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: homedomotic
+      POSTGRES_USER: homedomotic
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-sim_test_db_password_change}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U homedomotic"]
+      interval: 3s
+      retries: 20
+    networks: [sim]
+
+  mqtt:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./deploy/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    networks: [sim]
+
+  server:
+    image: homedomotic-server:${IMAGE_TAG:-sim}
+    build:
+      context: ./src
+      dockerfile: HomeDomotic.Server/Dockerfile
+    environment:
+      ASPNETCORE_URLS: http://+:8081
+      LOCAL_HTTP_PORT: "8081"
+      LOCAL_HTTPS_PORT: "0"
+      ConnectionStrings__Local: Host=db;Database=homedomotic;Username=homedomotic;Password=${DB_PASSWORD:-sim_test_db_password_change}
+      LOCAL_API_KEY: ${LOCAL_API_KEY:-sim_test_local_key_16chars}
+      MQTT_HOST: mqtt
+      MQTT_PORT: "1883"
+    depends_on:
+      db: { condition: service_healthy }
+      mqtt: { condition: service_started }
+    networks: [sim]
+
+  web:
+    image: homedomotic-web:${IMAGE_TAG:-sim}
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    volumes:
+      - ./deploy/nginx.prod.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:18080:8080"
+    depends_on: [server]
+    networks: [sim]
+
+  z2m-sim:
+    image: node:22-bookworm-slim
+    working_dir: /sim
+    volumes:
+      - ./deploy/sim:/sim:ro
+      - ./tests/HomeDomotic.Tests/fixtures/z2m-bridge-devices.json:/sim/devices.json:ro
+    command: ["node", "z2m-bridge-sim.mjs"]
+    environment:
+      MQTT_URL: mqtt://mqtt:1883
+      DEVICES_FILE: /sim/devices.json
+    depends_on: [mqtt]
+    networks: [sim]
+
+networks:
+  sim:
+    driver: bridge

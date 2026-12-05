@@ -1,0 +1,15 @@
+.env
+.env.bak
+**/bin/
+**/obj/
+.vs/
+.local/
+data/
+zigbee2mqtt/database.db
+zigbee2mqtt/coordinator_backup.json
+zigbee2mqtt/state.json
+zigbee2mqtt/log/
+*.pfx
+android/**/mobile-config.properties
+android/**/*.jks
+android/**/*.keystore

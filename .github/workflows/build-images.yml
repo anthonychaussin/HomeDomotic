@@ -1,0 +1,52 @@
+# Construit et vérifie les images AMD64 + ARM64.
+# NE PUBLIE RIEN (pas de push registry) — accord Anthony requis avant publication.
+name: Build images (no publish)
+
+on:
+  push:
+    branches: [main, "cursor/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build server (linux/amd64 + linux/arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./src
+          file: ./src/HomeDomotic.Server/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: false
+          tags: homedomotic-server:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build web (linux/amd64 + linux/arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./web
+          file: ./web/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: false
+          tags: homedomotic-web:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Unit tests (.NET)
+        run: |
+          dotnet test HomeDomotic.slnx -p:UseAppHost=false --nologo
+
+      - name: Note
+        run: |
+          echo "Images construites localement dans CI — non poussées."
+          echo "Sur le Pi : docker compose -f compose.prod.yaml build"
