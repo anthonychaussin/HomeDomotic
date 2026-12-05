@@ -62,7 +62,7 @@ $env:LOCAL_API_KEY='choose-a-long-random-local-key'
 dotnet run --project src/HomeDomotic.Server --urls http://localhost:8080
 ```
 
-Ouvrir http://localhost:8080 et saisir `LOCAL_API_KEY`. Le pilote Silicon Labs CP210x est installé sur le PC de développement et la clé Sonoff est reconnue sur `COM6` (ce numéro peut changer après rebranchement). Zigbee2MQTT a également été installé pour les essais Windows dans `.local/zigbee2mqtt` avec une configuration séparée pour `COM6` et MQTT local. Pour le relancer :
+Ouvrir http://localhost:8080 et saisir `LOCAL_API_KEY`. Sur Windows, le dongle Zigbee USB apparaît souvent comme un port `COMx` (le numéro change après rebranchement ; vérifier dans le Gestionnaire de périphériques). Zigbee2MQTT peut être installé localement sous `.local/zigbee2mqtt` avec une configuration séparée pointant vers ce port et un MQTT local. Pour le relancer :
 
 Dans Réglages, « Utiliser la position de cet appareil » demande l'autorisation de géolocalisation au navigateur, puis enregistre les coordonnées et le fuseau horaire pour la météo et le soleil. Cette fonction exige HTTPS ou `localhost` ; la saisie manuelle reste disponible. Si la synchronisation distante est activée, cette configuration du foyer y est également synchronisée.
 
