@@ -2,15 +2,14 @@
 # Réseau bridge : seuls WEB_PORT (web) et HTTPS_PORT (Android local) sont publiés sur le LAN.
 # MQTT, Z2M et PostgreSQL restent internes (aucun ports: hôte).
 #
-# Images par défaut : GHCR anthonychaussin (tag versionné). Build local possible via --build
-# tant que le tag n'est pas encore publié.
+# Images publiques : ghcr.io/anthonychaussin/homedomotic-{server,web} (tag versionné).
+# Build local possible via --build tant que le tag n'est pas encore publié.
 #
 # Prérequis : .env (voir .env.example), setup Supabase, ZIGBEE_DEVICE = /dev/serial/by-id/...
 # Démarrage : ./scripts/install-reader.sh puis docker compose -f compose.prod.yaml up -d
+# Dépôt source : https://github.com/anthonychaussin/HomeDomotic
 
 name: homedomotic
-
-x-image-owner: &image_owner anthonychaussin
 
 services:
   db:

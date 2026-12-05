@@ -19,7 +19,7 @@
    - Chemin USB coordinateur : sortie réelle de `ls -l /dev/serial/by-id/`  
    - Acceptation du port web proposé si 8080 est pris  
    - UUID utilisateur Auth après inscription (pour le foyer)  
-3. Cloner le dépôt `anthonychaussin/<repo>` (nom exact à confirmer).  
+3. Cloner le dépôt public `anthonychaussin/HomeDomotic`.  
 4. `chmod +x scripts/*.sh`  
 5. `./scripts/setup-supabase.sh` puis Auth Dashboard (URLs) puis `./scripts/setup-supabase-home.sh`  
 6. `export ZIGBEE_DEVICE=...` puis `./scripts/install-reader.sh`  

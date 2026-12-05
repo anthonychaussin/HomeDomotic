@@ -2,7 +2,8 @@
 
 Pilotez vos objets **Zigbee** depuis un **Raspberry Pi** : interface web locale, découverte automatique, commandes limitées aux capacités Zigbee2MQTT, et **relais distant via votre projet Supabase** (obligatoire).
 
-> **Images Docker** : publiées sur `ghcr.io/anthonychaussin/homedomotic-{server,web}` lors d’un tag `vX.Y.Z` (CI). Avant la première release, `compose.prod.yaml` peut encore **builder localement** (`pull_policy: missing`).
+> **Dépôt** : [`anthonychaussin/HomeDomotic`](https://github.com/anthonychaussin/HomeDomotic) (public).  
+> **Images Docker** : `ghcr.io/anthonychaussin/homedomotic-{server,web}` (publiques, tag `vX.Y.Z` via CI). Avant la première release, `compose.prod.yaml` peut encore **builder localement** (`pull_policy: missing`).
 
 Source de vérité installation : **ce README**. Pour un agent IA : [`AGENTS.md`](AGENTS.md) (référence ce guide, ne le duplique pas).  
 Technique / historique : [`docs/developpement.md`](docs/developpement.md). Compatibilité : [`docs/compatibilite-zigbee.md`](docs/compatibilite-zigbee.md). Android : [`deploy/ANDROID.md`](deploy/ANDROID.md).
@@ -73,12 +74,10 @@ docker --version && docker compose version
 ## 3. Récupérer le package
 
 ```bash
-git clone https://github.com/anthonychaussin/<nom-du-repo>.git HomeDomotic
+git clone https://github.com/anthonychaussin/HomeDomotic.git
 cd HomeDomotic
 chmod +x scripts/*.sh
 ```
-
-(`<nom-du-repo>` = nom exact du dépôt une fois publié.)
 
 ---
 

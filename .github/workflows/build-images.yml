@@ -1,5 +1,6 @@
-# Build multi-arch. Push GHCR uniquement sur tag vX.Y.Z (jamais sur push de branche).
-# Owner images : ghcr.io/anthonychaussin/...
+# Build multi-arch. Push GHCR public uniquement sur tag vX.Y.Z (jamais sur push de branche).
+# Repo : github.com/anthonychaussin/HomeDomotic
+# Images : ghcr.io/anthonychaussin/homedomotic-{server,web}
 name: Build images
 
 on:
@@ -12,6 +13,7 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_OWNER: anthonychaussin
+  # Packages publics : après le premier push, vérifier « Public » sur GHCR pour chaque image.
 
 jobs:
   build:
