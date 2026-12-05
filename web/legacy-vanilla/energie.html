@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<title>Énergie · HomeDomotic</title>
+<link rel="stylesheet" href="/style.css?v=21">
+<link rel="stylesheet" href="/energie.css?v=6">
+</head>
+<body>
+<main class="energy">
+  <a class="energy-back" href="/#accueil">← Maison</a>
+  <header class="energy-top">
+    <h1>Énergie</h1>
+    <div class="tempo-row" id="tempo-row" hidden>
+      <article class="tempo-badge" id="tempo-today"><small>Aujourd’hui</small><strong>—</strong></article>
+      <article class="tempo-badge" id="tempo-tomorrow"><small>Demain</small><strong>—</strong></article>
+    </div>
+  </header>
+  <p id="status" role="status">Lecture…</p>
+
+  <section id="board" hidden>
+    <div class="seg" role="group" aria-label="Échelle">
+      <button type="button" data-scale="hour" class="is-on">Heure</button>
+      <button type="button" data-scale="day">Jour</button>
+      <button type="button" data-scale="month">Mois</button>
+    </div>
+    <div class="period-nav">
+      <button type="button" id="prev" aria-label="Précédent">‹</button>
+      <strong id="period-label">—</strong>
+      <button type="button" id="next" aria-label="Suivant">›</button>
+    </div>
+    <div class="seg" role="group" aria-label="Unité">
+      <button type="button" data-unit="kwh" class="is-on">kWh</button>
+      <button type="button" data-unit="euro">€</button>
+    </div>
+    <p class="period-total" id="period-total">—</p>
+    <canvas id="chart" role="img" aria-label="Consommation"></canvas>
+    <ul class="legend" aria-hidden="true">
+      <li><i class="c-bleu-hc"></i>Bleu creuses</li>
+      <li><i class="c-bleu-hp"></i>Bleu pleines</li>
+      <li><i class="c-blanc-hc"></i>Blanc creuses</li>
+      <li><i class="c-blanc-hp"></i>Blanc pleines</li>
+      <li><i class="c-rouge-hc"></i>Rouge creuses</li>
+      <li><i class="c-rouge-hp"></i>Rouge pleines</li>
+    </ul>
+    <details class="details">
+      <summary>Détails</summary>
+      <div id="details"></div>
+    </details>
+  </section>
+  <select id="meter" hidden></select>
+</main>
+<script src="/tempo-prices.js?v=1"></script>
+<script src="/energie.js?v=6"></script>
+</body>
+</html>

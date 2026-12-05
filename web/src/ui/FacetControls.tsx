@@ -1,0 +1,225 @@
+import { Btn, Select } from "./primitives";
+import type { ResolvedFacet, UnsupportedControl } from "../lib/deviceProfile";
+import { facetCurrentValue } from "../lib/deviceProfile";
+
+const COLOR_PRESETS = ["#FFAA66", "#FFE08A", "#FFFFFF", "#7ADBCB", "#6B8CAE", "#E07A7A", "#C9A0DC", "#8FBC8F"];
+
+export function FacetControls({
+  facets,
+  state,
+  enabled,
+  onAction,
+}: {
+  facets: ResolvedFacet[];
+  state: Record<string, unknown>;
+  enabled?: boolean;
+  onAction: (property: string, value: unknown) => void;
+}) {
+  if (!facets.length) return null;
+  return (
+    <div className="grid gap-3">
+      {facets.map((facet) => (
+        <FacetControl key={facet.property} facet={facet} state={state} enabled={enabled !== false} onAction={onAction} />
+      ))}
+    </div>
+  );
+}
+
+function FacetControl({
+  facet,
+  state,
+  enabled,
+  onAction,
+}: {
+  facet: ResolvedFacet;
+  state: Record<string, unknown>;
+  enabled: boolean;
+  onAction: (property: string, value: unknown) => void;
+}) {
+  const current = facetCurrentValue(facet, state);
+
+  if (facet.ui === "toggle" || (facet.values && facet.values.length === 2 && facet.ui !== "enum")) {
+    const values = facet.values?.length ? facet.values : ["ON", "OFF"];
+    const onVal = values[0];
+    const offVal = values[1];
+    const isOn = current === onVal || current === true || current === "ON" || current === "on";
+    return (
+      <div className="flex items-center justify-between gap-3">
+        <span>{facet.label}</span>
+        <div className="flex gap-2">
+          <Btn disabled={!enabled} onClick={() => onAction(facet.property, coerceBinary(onVal))}>
+            {facet.property === "state" ? "Allumer" : "Oui"}
+          </Btn>
+          <Btn variant="ghost" disabled={!enabled} onClick={() => onAction(facet.property, coerceBinary(offVal))}>
+            {facet.property === "state" ? "Éteindre" : "Non"}
+          </Btn>
+        </div>
+        {isOn ? <span className="text-sm text-[var(--muted)]">Actif</span> : null}
+      </div>
+    );
+  }
+
+  if (facet.ui === "enum" && facet.values?.length) {
+    // OPEN/CLOSE/STOP ou LOCK/UNLOCK → boutons
+    if (facet.values.every((v) => ["OPEN", "CLOSE", "STOP", "LOCK", "UNLOCK", "ON", "OFF"].includes(v))) {
+      return (
+        <div>
+          <div className="mb-1 text-sm">{facet.label}</div>
+          <div className="flex flex-wrap gap-2">
+            {facet.values.map((v) => (
+              <Btn key={v} variant={String(current) === v ? "primary" : "ghost"} disabled={!enabled} onClick={() => onAction(facet.property, v)}>
+                {labelEnum(v)}
+              </Btn>
+            ))}
+          </div>
+        </div>
+      );
+    }
+    return (
+      <label className="block text-sm">
+        {facet.label}
+        <Select
+          className="mt-1 w-full"
+          disabled={!enabled}
+          value={String(current ?? "")}
+          onChange={(e) => onAction(facet.property, e.target.value)}
+        >
+          <option value="">—</option>
+          {facet.values.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </Select>
+      </label>
+    );
+  }
+
+  if (facet.ui === "color") {
+    const hex =
+      typeof current === "object" && current && "hex" in (current as object)
+        ? String((current as { hex: string }).hex)
+        : typeof current === "string" && current.startsWith("#")
+          ? current
+          : "#FFAA66";
+    return (
+      <div>
+        <div className="mb-1 text-sm">{facet.label}</div>
+        <div className="flex flex-wrap gap-2 items-center">
+          {COLOR_PRESETS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              disabled={!enabled}
+              title={c}
+              className="w-8 h-8 rounded-full border border-[var(--line)]"
+              style={{ background: c, outline: hex.toUpperCase() === c.toUpperCase() ? "2px solid var(--accent)" : undefined }}
+              onClick={() => onAction(facet.property, { hex: c })}
+            />
+          ))}
+          <input
+            type="color"
+            disabled={!enabled}
+            value={/^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : "#FFAA66"}
+            className="w-10 h-8 bg-transparent border-0"
+            onChange={(e) => onAction(facet.property, { hex: e.target.value.toUpperCase() })}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (facet.ui === "range") {
+    const min = facet.minimum ?? 0;
+    const max = facet.maximum ?? 100;
+    const step = facet.step ?? 1;
+    const num = typeof current === "number" ? current : Number(current);
+    const value = Number.isFinite(num) ? num : min;
+    return (
+      <label className="block text-sm">
+        {facet.label}
+        {facet.unit ? ` · ${facet.unit}` : ""} · {Number.isFinite(num) ? num : "—"}
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          disabled={!enabled}
+          defaultValue={value}
+          className="w-full accent-[var(--accent)]"
+          onMouseUp={(e) => onAction(facet.property, Number((e.target as HTMLInputElement).value))}
+          onTouchEnd={(e) => onAction(facet.property, Number((e.target as HTMLInputElement).value))}
+        />
+      </label>
+    );
+  }
+
+  if (facet.ui === "readonly" || facet.ui === "presence") {
+    return (
+      <div className="flex justify-between gap-3 text-sm">
+        <span>{facet.label}</span>
+        <strong>{formatRead(current, facet.unit)}</strong>
+      </div>
+    );
+  }
+
+  return null;
+}
+
+export function MeasureList({ facets, state }: { facets: ResolvedFacet[]; state: Record<string, unknown> }) {
+  if (!facets.length) return null;
+  return (
+    <div className="grid gap-2 mb-4">
+      {facets.map((f) => (
+        <div key={f.property} className="flex justify-between gap-3 text-sm">
+          <span className="text-[var(--muted)]">{f.label}</span>
+          <strong>{formatRead(facetCurrentValue(f, state), f.unit)}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function UnsupportedList({ items }: { items?: UnsupportedControl[] }) {
+  if (!items?.length) return null;
+  return (
+    <details className="mt-3 text-sm text-[var(--muted)]">
+      <summary className="cursor-pointer">Propriétés non contrôlables ({items.length})</summary>
+      <ul className="mt-2 pl-4 list-disc">
+        {items.map((u) => (
+          <li key={u.property}>
+            <code>{u.property}</code> — {u.reason}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function coerceBinary(v: string) {
+  if (v === "true") return true;
+  if (v === "false") return false;
+  return v;
+}
+
+function labelEnum(v: string) {
+  return (
+    {
+      OPEN: "Ouvrir",
+      CLOSE: "Fermer",
+      STOP: "Stop",
+      LOCK: "Verrouiller",
+      UNLOCK: "Déverrouiller",
+      ON: "Allumer",
+      OFF: "Éteindre",
+    } as Record<string, string>
+  )[v] || v;
+}
+
+function formatRead(value: unknown, unit?: string | null) {
+  if (value === true) return "Oui";
+  if (value === false) return "Non";
+  if (value == null) return "—";
+  if (typeof value === "object") return JSON.stringify(value);
+  return `${value}${unit ? ` ${unit}` : ""}`;
+}

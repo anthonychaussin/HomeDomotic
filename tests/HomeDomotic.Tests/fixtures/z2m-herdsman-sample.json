@@ -1,0 +1,1937 @@
+{
+  "_comment": "Échantillon anonymisé généré par scripts/analyze-z2m-exposes.mjs — ne pas confondre avec un inventaire réel.",
+  "devices": [
+    {
+      "ieee_address": "0xhom43sample0001",
+      "type": "EndDevice",
+      "network_address": 1001,
+      "friendly_name": "sample_light_rgb",
+      "manufacturer": "Acuity Brands Lighting (ABL)",
+      "model_id": "RB56SC",
+      "definition": {
+        "model": "RB56SC",
+        "vendor": "Acuity Brands Lighting (ABL)",
+        "description": "[sample] light_rgb",
+        "exposes": [
+          {
+            "type": "light",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 7,
+                "type": "binary",
+                "property": "state",
+                "description": "On/off state of this light",
+                "value_on": "ON",
+                "value_off": "OFF",
+                "value_toggle": "TOGGLE"
+              },
+              {
+                "name": "brightness",
+                "label": "Brightness",
+                "access": 7,
+                "type": "numeric",
+                "property": "brightness",
+                "description": "Brightness of this light",
+                "value_max": 254,
+                "value_min": 0
+              },
+              {
+                "name": "color_temp",
+                "label": "Color temp",
+                "access": 7,
+                "type": "numeric",
+                "property": "color_temp",
+                "description": "Color temperature of this light",
+                "unit": "mired",
+                "value_max": 370,
+                "value_min": 200,
+                "presets": [
+                  {
+                    "name": "coolest",
+                    "value": 200,
+                    "description": "Coolest temperature supported"
+                  },
+                  {
+                    "name": "cool",
+                    "value": 250,
+                    "description": "Cool temperature (250 mireds / 4000 Kelvin)"
+                  },
+                  {
+                    "name": "neutral",
+                    "value": 370,
+                    "description": "Neutral temperature (370 mireds / 2700 Kelvin)"
+                  },
+                  {
+                    "name": "warmest",
+                    "value": 370,
+                    "description": "Warmest temperature supported"
+                  }
+                ]
+              },
+              {
+                "name": "color_xy",
+                "label": "Color (X/Y)",
+                "access": 7,
+                "type": "composite",
+                "property": "color",
+                "description": "Color of this light in the CIE 1931 color space (x/y)",
+                "features": [
+                  {
+                    "name": "x",
+                    "label": "X",
+                    "access": 7,
+                    "type": "numeric",
+                    "property": "x"
+                  },
+                  {
+                    "name": "y",
+                    "label": "Y",
+                    "access": 7,
+                    "type": "numeric",
+                    "property": "y"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "effect",
+            "label": "Effect",
+            "access": 2,
+            "type": "enum",
+            "property": "effect",
+            "description": "Triggers an effect on the light (e.g. make light blink for a few seconds)",
+            "values": [
+              "blink",
+              "breathe",
+              "okay",
+              "channel_change",
+              "finish_effect",
+              "stop_effect",
+              "colorloop",
+              "stop_colorloop"
+            ]
+          },
+          {
+            "name": "power_on_behavior",
+            "label": "Power-on behavior",
+            "access": 7,
+            "type": "enum",
+            "property": "power_on_behavior",
+            "description": "Controls the behavior when the device is powered on after power loss",
+            "category": "config",
+            "values": [
+              "off",
+              "on",
+              "toggle",
+              "previous"
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "light_rgb",
+        "heuristic": "light",
+        "exposeTypes": [
+          "light",
+          "enum"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0002",
+      "type": "EndDevice",
+      "network_address": 1002,
+      "friendly_name": "sample_light_ct",
+      "manufacturer": "Acuity Brands Lighting (ABL)",
+      "model_id": "WF4C_WF6C",
+      "definition": {
+        "model": "WF4C_WF6C",
+        "vendor": "Acuity Brands Lighting (ABL)",
+        "description": "[sample] light_ct",
+        "exposes": [
+          {
+            "type": "light",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 7,
+                "type": "binary",
+                "property": "state",
+                "description": "On/off state of this light",
+                "value_on": "ON",
+                "value_off": "OFF",
+                "value_toggle": "TOGGLE"
+              },
+              {
+                "name": "brightness",
+                "label": "Brightness",
+                "access": 7,
+                "type": "numeric",
+                "property": "brightness",
+                "description": "Brightness of this light",
+                "value_max": 254,
+                "value_min": 0
+              },
+              {
+                "name": "color_temp",
+                "label": "Color temp",
+                "access": 7,
+                "type": "numeric",
+                "property": "color_temp",
+                "description": "Color temperature of this light",
+                "unit": "mired",
+                "value_max": 370,
+                "value_min": 200,
+                "presets": [
+                  {
+                    "name": "coolest",
+                    "value": 200,
+                    "description": "Coolest temperature supported"
+                  },
+                  {
+                    "name": "cool",
+                    "value": 250,
+                    "description": "Cool temperature (250 mireds / 4000 Kelvin)"
+                  },
+                  {
+                    "name": "neutral",
+                    "value": 370,
+                    "description": "Neutral temperature (370 mireds / 2700 Kelvin)"
+                  },
+                  {
+                    "name": "warmest",
+                    "value": 370,
+                    "description": "Warmest temperature supported"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "effect",
+            "label": "Effect",
+            "access": 2,
+            "type": "enum",
+            "property": "effect",
+            "description": "Triggers an effect on the light (e.g. make light blink for a few seconds)",
+            "values": [
+              "blink",
+              "breathe",
+              "okay",
+              "channel_change",
+              "finish_effect",
+              "stop_effect"
+            ]
+          },
+          {
+            "name": "power_on_behavior",
+            "label": "Power-on behavior",
+            "access": 7,
+            "type": "enum",
+            "property": "power_on_behavior",
+            "description": "Controls the behavior when the device is powered on after power loss",
+            "category": "config",
+            "values": [
+              "off",
+              "on",
+              "toggle",
+              "previous"
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "light_ct",
+        "heuristic": "light",
+        "exposeTypes": [
+          "light",
+          "enum"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0003",
+      "type": "EndDevice",
+      "network_address": 1003,
+      "friendly_name": "sample_switch_plug",
+      "manufacturer": "ADEO",
+      "model_id": "SIN-4-1-21_EQU",
+      "definition": {
+        "model": "SIN-4-1-21_EQU",
+        "vendor": "ADEO",
+        "description": "[sample] switch_plug",
+        "exposes": [
+          {
+            "type": "switch",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 7,
+                "type": "binary",
+                "property": "state",
+                "description": "On/off state of the switch",
+                "value_on": "ON",
+                "value_off": "OFF",
+                "value_toggle": "TOGGLE"
+              }
+            ]
+          },
+          {
+            "name": "power_on_behavior",
+            "label": "Power-on behavior",
+            "access": 7,
+            "type": "enum",
+            "property": "power_on_behavior",
+            "description": "Controls the behavior when the device is powered on after power loss",
+            "category": "config",
+            "values": [
+              "off",
+              "on",
+              "toggle",
+              "previous"
+            ]
+          },
+          {
+            "name": "power",
+            "label": "Power",
+            "access": 5,
+            "type": "numeric",
+            "property": "power",
+            "description": "Instantaneous measured power",
+            "unit": "W"
+          },
+          {
+            "name": "energy",
+            "label": "Energy",
+            "access": 5,
+            "type": "numeric",
+            "property": "energy",
+            "description": "Sum of consumed energy",
+            "unit": "kWh"
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "switch_plug",
+        "heuristic": "switch",
+        "exposeTypes": [
+          "switch",
+          "enum",
+          "numeric"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0004",
+      "type": "EndDevice",
+      "network_address": 1004,
+      "friendly_name": "sample_switch_onoff_only",
+      "manufacturer": "ADEO",
+      "model_id": "LDSENK01F",
+      "definition": {
+        "model": "LDSENK01F",
+        "vendor": "ADEO",
+        "description": "[sample] switch_onoff_only",
+        "exposes": [
+          {
+            "type": "switch",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 7,
+                "type": "binary",
+                "property": "state",
+                "description": "On/off state of the switch",
+                "value_on": "ON",
+                "value_off": "OFF",
+                "value_toggle": "TOGGLE"
+              }
+            ]
+          },
+          {
+            "name": "power_on_behavior",
+            "label": "Power-on behavior",
+            "access": 7,
+            "type": "enum",
+            "property": "power_on_behavior",
+            "description": "Controls the behavior when the device is powered on after power loss",
+            "category": "config",
+            "values": [
+              "off",
+              "on",
+              "toggle",
+              "previous"
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "switch_onoff_only",
+        "heuristic": "switch_ambiguous",
+        "exposeTypes": [
+          "switch",
+          "enum"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0005",
+      "type": "EndDevice",
+      "network_address": 1005,
+      "friendly_name": "sample_cover_position",
+      "manufacturer": "ADEO",
+      "model_id": "SIN-4-RS-20_LEX",
+      "definition": {
+        "model": "SIN-4-RS-20_LEX",
+        "vendor": "ADEO",
+        "description": "[sample] cover_position",
+        "exposes": [
+          {
+            "type": "cover",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 3,
+                "type": "enum",
+                "property": "state",
+                "values": [
+                  "OPEN",
+                  "CLOSE",
+                  "STOP"
+                ]
+              },
+              {
+                "name": "position",
+                "label": "Position",
+                "access": 7,
+                "type": "numeric",
+                "property": "position",
+                "description": "Position of this cover",
+                "unit": "%",
+                "value_max": 100,
+                "value_min": 0
+              }
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "cover_position",
+        "heuristic": "cover",
+        "exposeTypes": [
+          "cover"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0006",
+      "type": "EndDevice",
+      "network_address": 1006,
+      "friendly_name": "sample_cover_no_position",
+      "manufacturer": "Current Products Corp",
+      "model_id": "CP180335E-01",
+      "definition": {
+        "model": "CP180335E-01",
+        "vendor": "Current Products Corp",
+        "description": "[sample] cover_no_position",
+        "exposes": [
+          {
+            "name": "battery",
+            "label": "Battery",
+            "access": 1,
+            "type": "numeric",
+            "property": "battery",
+            "description": "Remaining battery in %, can take up to 24 hours before reported",
+            "category": "diagnostic",
+            "unit": "%",
+            "value_max": 100,
+            "value_min": 0
+          },
+          {
+            "type": "cover",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 3,
+                "type": "enum",
+                "property": "state",
+                "values": [
+                  "OPEN",
+                  "CLOSE",
+                  "STOP"
+                ]
+              },
+              {
+                "name": "tilt",
+                "label": "Tilt",
+                "access": 7,
+                "type": "numeric",
+                "property": "tilt",
+                "description": "Tilt of this cover",
+                "unit": "%",
+                "value_max": 100,
+                "value_min": 0
+              }
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "cover_no_position",
+        "heuristic": "cover",
+        "exposeTypes": [
+          "numeric",
+          "cover"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0007",
+      "type": "EndDevice",
+      "network_address": 1007,
+      "friendly_name": "sample_cover_tilt",
+      "manufacturer": "Aeotec",
+      "model_id": "ZGA004",
+      "definition": {
+        "model": "ZGA004",
+        "vendor": "Aeotec",
+        "description": "[sample] cover_tilt",
+        "exposes": [
+          {
+            "name": "device_temperature",
+            "label": "Device temperature",
+            "access": 5,
+            "type": "numeric",
+            "property": "device_temperature",
+            "description": "Temperature of the device",
+            "category": "diagnostic",
+            "unit": "°C"
+          },
+          {
+            "name": "identify",
+            "label": "Identify",
+            "access": 2,
+            "type": "enum",
+            "property": "identify",
+            "description": "Initiate device identification",
+            "category": "config",
+            "values": [
+              "identify"
+            ]
+          },
+          {
+            "type": "cover",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 3,
+                "type": "enum",
+                "property": "state",
+                "values": [
+                  "OPEN",
+                  "CLOSE",
+                  "STOP"
+                ]
+              },
+              {
+                "name": "position",
+                "label": "Position",
+                "access": 7,
+                "type": "numeric",
+                "property": "position",
+                "description": "Position of this cover",
+                "unit": "%",
+                "value_max": 100,
+                "value_min": 0
+              },
+              {
+                "name": "tilt",
+                "label": "Tilt",
+                "access": 7,
+                "type": "numeric",
+                "property": "tilt",
+                "description": "Tilt of this cover",
+                "unit": "%",
+                "value_max": 100,
+                "value_min": 0
+              }
+            ]
+          },
+          {
+            "name": "action",
+            "label": "Action",
+            "access": 1,
+            "type": "enum",
+            "property": "action",
+            "description": "Triggered action (e.g. a button click)",
+            "category": "diagnostic",
+            "values": [
+              "open_3",
+              "close_3",
+              "stop_3",
+              "on_4",
+              "on_5",
+              "off_4",
+              "off_5",
+              "toggle_4",
+              "toggle_5",
+              "brightness_move_to_level_4",
+              "brightness_move_to_level_5",
+              "brightness_move_up_4",
+              "brightness_move_up_5",
+              "brightness_move_down_4",
+              "brightness_move_down_5",
+              "brightness_step_up_4",
+              "brightness_step_up_5",
+              "brightness_step_down_4",
+              "brightness_step_down_5",
+              "brightness_stop_4",
+              "brightness_stop_5"
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "cover_tilt",
+        "heuristic": "cover",
+        "exposeTypes": [
+          "numeric",
+          "enum",
+          "cover"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0008",
+      "type": "EndDevice",
+      "network_address": 1008,
+      "friendly_name": "sample_thermostat",
+      "manufacturer": "Acova",
+      "model_id": "ALCANTARA2",
+      "definition": {
+        "model": "ALCANTARA2",
+        "vendor": "Acova",
+        "description": "[sample] thermostat",
+        "exposes": [
+          {
+            "type": "climate",
+            "features": [
+              {
+                "name": "occupied_heating_setpoint",
+                "label": "Occupied heating setpoint",
+                "access": 7,
+                "type": "numeric",
+                "property": "occupied_heating_setpoint",
+                "description": "Temperature setpoint",
+                "unit": "°C",
+                "value_max": 28,
+                "value_min": 7,
+                "value_step": 0.5
+              },
+              {
+                "name": "unoccupied_heating_setpoint",
+                "label": "Unoccupied heating setpoint",
+                "access": 7,
+                "type": "numeric",
+                "property": "unoccupied_heating_setpoint",
+                "description": "Temperature setpoint",
+                "unit": "°C",
+                "value_max": 28,
+                "value_min": 7,
+                "value_step": 0.5
+              },
+              {
+                "name": "local_temperature",
+                "label": "Local temperature",
+                "access": 5,
+                "type": "numeric",
+                "property": "local_temperature",
+                "description": "Current temperature measured on the device",
+                "unit": "°C"
+              },
+              {
+                "name": "system_mode",
+                "label": "System mode",
+                "access": 7,
+                "type": "enum",
+                "property": "system_mode",
+                "description": "Mode of this device",
+                "values": [
+                  "off",
+                  "heat",
+                  "auto"
+                ]
+              },
+              {
+                "name": "running_state",
+                "label": "Running state",
+                "access": 5,
+                "type": "enum",
+                "property": "running_state",
+                "description": "The current running state",
+                "values": [
+                  "idle",
+                  "heat"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "thermostat",
+        "heuristic": "thermostat",
+        "exposeTypes": [
+          "climate"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0009",
+      "type": "EndDevice",
+      "network_address": 1009,
+      "friendly_name": "sample_lock",
+      "manufacturer": "Danalock",
+      "model_id": "V3-BTZB/V3-BTZBE",
+      "definition": {
+        "model": "V3-BTZB/V3-BTZBE",
+        "vendor": "Danalock",
+        "description": "[sample] lock",
+        "exposes": [
+          {
+            "type": "lock",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 7,
+                "type": "binary",
+                "property": "state",
+                "description": "State of the lock",
+                "value_on": "LOCK",
+                "value_off": "UNLOCK"
+              },
+              {
+                "name": "lock_state",
+                "label": "Lock state",
+                "access": 1,
+                "type": "enum",
+                "property": "lock_state",
+                "description": "Actual state of the lock",
+                "values": [
+                  "not_fully_locked",
+                  "locked",
+                  "unlocked"
+                ]
+              }
+            ]
+          },
+          {
+            "name": "battery",
+            "label": "Battery",
+            "access": 1,
+            "type": "numeric",
+            "property": "battery",
+            "description": "Remaining battery in %, can take up to 24 hours before reported",
+            "category": "diagnostic",
+            "unit": "%",
+            "value_max": 100,
+            "value_min": 0
+          },
+          {
+            "name": "pin_code",
+            "label": "Pin code",
+            "access": 7,
+            "type": "composite",
+            "property": "pin_code",
+            "features": [
+              {
+                "name": "user",
+                "label": "User",
+                "access": 2,
+                "type": "numeric",
+                "property": "user",
+                "description": "User ID to set or clear the pincode for"
+              },
+              {
+                "name": "user_type",
+                "label": "User type",
+                "access": 2,
+                "type": "enum",
+                "property": "user_type",
+                "description": "Type of user, unrestricted: owner (default), (year|week)_day_schedule: user has ability to open lock based on specific time period, master: user has ability to both program and operate the door lock, non_access: user is recognized by the lock but does not have the ability to open the lock",
+                "values": [
+                  "unrestricted",
+                  "year_day_schedule",
+                  "week_day_schedule",
+                  "master",
+                  "non_access"
+                ]
+              },
+              {
+                "name": "user_enabled",
+                "label": "User enabled",
+                "access": 2,
+                "type": "binary",
+                "property": "user_enabled",
+                "description": "Whether the user is enabled/disabled",
+                "value_on": true,
+                "value_off": false
+              },
+              {
+                "name": "pin_code",
+                "label": "PIN code",
+                "access": 2,
+                "type": "numeric",
+                "property": "pin_code",
+                "description": "Pincode to set, set pincode to null to clear"
+              }
+            ]
+          },
+          {
+            "name": "action",
+            "label": "Action",
+            "access": 1,
+            "type": "enum",
+            "property": "action",
+            "description": "Triggered action on the lock",
+            "values": [
+              "unknown",
+              "lock",
+              "unlock",
+              "lock_failure_invalid_pin_or_id",
+              "lock_failure_invalid_schedule",
+              "unlock_failure_invalid_pin_or_id",
+              "unlock_failure_invalid_schedule",
+              "one_touch_lock",
+              "key_lock",
+              "key_unlock",
+              "auto_lock",
+              "schedule_lock",
+              "schedule_unlock",
+              "manual_lock",
+              "manual_unlock",
+              "non_access_user_operational_event"
+            ]
+          },
+          {
+            "name": "action_source_name",
+            "label": "Action source name",
+            "access": 1,
+            "type": "enum",
+            "property": "action_source_name",
+            "description": "Source of the triggered action on the lock",
+            "values": [
+              "keypad",
+              "rfid",
+              "manual",
+              "rf"
+            ]
+          },
+          {
+            "name": "action_user",
+            "label": "Action user",
+            "access": 1,
+            "type": "numeric",
+            "property": "action_user",
+            "description": "ID of user that triggered the action on the lock"
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "lock",
+        "heuristic": "lock",
+        "exposeTypes": [
+          "lock",
+          "numeric",
+          "composite",
+          "enum"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0010",
+      "type": "EndDevice",
+      "network_address": 1010,
+      "friendly_name": "sample_fan",
+      "manufacturer": "Lorenz Brun",
+      "model_id": "FanBee",
+      "definition": {
+        "model": "FanBee",
+        "vendor": "Lorenz Brun",
+        "description": "[sample] fan",
+        "exposes": [
+          {
+            "type": "fan",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 7,
+                "type": "binary",
+                "property": "state",
+                "description": "On/off state of this fan",
+                "value_on": "ON",
+                "value_off": "OFF"
+              },
+              {
+                "name": "speed",
+                "label": "Speed",
+                "access": 7,
+                "type": "numeric",
+                "property": "speed",
+                "description": "Speed of this fan",
+                "value_max": 254,
+                "value_min": 1
+              }
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "fan",
+        "heuristic": "fan",
+        "exposeTypes": [
+          "fan"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0011",
+      "type": "EndDevice",
+      "network_address": 1011,
+      "friendly_name": "sample_remote_action",
+      "manufacturer": "ADEO",
+      "model_id": "LDSENK09",
+      "definition": {
+        "model": "LDSENK09",
+        "vendor": "ADEO",
+        "description": "[sample] remote_action",
+        "exposes": [
+          {
+            "name": "action",
+            "label": "Action",
+            "access": 1,
+            "type": "enum",
+            "property": "action",
+            "description": "Triggered action (e.g. a button click)",
+            "category": "diagnostic",
+            "values": [
+              "panic",
+              "disarm",
+              "arm_partial_zones",
+              "arm_all_zones"
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "remote_action",
+        "heuristic": "remote",
+        "exposeTypes": [
+          "enum"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0012",
+      "type": "EndDevice",
+      "network_address": 1012,
+      "friendly_name": "sample_presence",
+      "manufacturer": "ADEO",
+      "model_id": "LDSENK10",
+      "definition": {
+        "model": "LDSENK10",
+        "vendor": "ADEO",
+        "description": "[sample] presence",
+        "exposes": [
+          {
+            "name": "occupancy",
+            "label": "Occupancy",
+            "access": 1,
+            "type": "binary",
+            "property": "occupancy",
+            "description": "Indicates whether the device detected occupancy",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "battery_low",
+            "label": "Battery low",
+            "access": 1,
+            "type": "binary",
+            "property": "battery_low",
+            "description": "Indicates if the battery of this device is almost empty",
+            "category": "diagnostic",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "tamper",
+            "label": "Tamper",
+            "access": 1,
+            "type": "binary",
+            "property": "tamper",
+            "description": "Indicates whether the device is tampered",
+            "value_on": true,
+            "value_off": false
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "presence",
+        "heuristic": "presence",
+        "exposeTypes": [
+          "binary"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0013",
+      "type": "EndDevice",
+      "network_address": 1013,
+      "friendly_name": "sample_contact",
+      "manufacturer": "ADEO",
+      "model_id": "LDSENK08",
+      "definition": {
+        "model": "LDSENK08",
+        "vendor": "ADEO",
+        "description": "[sample] contact",
+        "exposes": [
+          {
+            "name": "battery_low",
+            "label": "Battery low",
+            "access": 1,
+            "type": "binary",
+            "property": "battery_low",
+            "description": "Indicates if the battery of this device is almost empty",
+            "category": "diagnostic",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "contact",
+            "label": "Contact",
+            "access": 1,
+            "type": "binary",
+            "property": "contact",
+            "description": "Indicates if the contact is closed (= true) or open (= false)",
+            "homeassistant": {
+              "name": null
+            },
+            "value_on": false,
+            "value_off": true
+          },
+          {
+            "name": "vibration",
+            "label": "Vibration",
+            "access": 1,
+            "type": "binary",
+            "property": "vibration",
+            "description": "Indicates whether the device detected vibration",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "tamper",
+            "label": "Tamper",
+            "access": 1,
+            "type": "binary",
+            "property": "tamper",
+            "description": "Indicates whether the device is tampered",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "battery",
+            "label": "Battery",
+            "access": 1,
+            "type": "numeric",
+            "property": "battery",
+            "description": "Remaining battery in %, can take up to 24 hours before reported",
+            "category": "diagnostic",
+            "unit": "%",
+            "value_max": 100,
+            "value_min": 0
+          },
+          {
+            "name": "sensitivity",
+            "label": "Sensitivity",
+            "access": 3,
+            "type": "numeric",
+            "property": "sensitivity",
+            "description": "Sensitivity of the motion sensor",
+            "value_max": 4,
+            "value_min": 0
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "contact",
+        "heuristic": "contact",
+        "exposeTypes": [
+          "binary",
+          "numeric"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0014",
+      "type": "EndDevice",
+      "network_address": 1014,
+      "friendly_name": "sample_water_leak",
+      "manufacturer": "Bacchus",
+      "model_id": "Water_Station",
+      "definition": {
+        "model": "Water_Station",
+        "vendor": "Bacchus",
+        "description": "[sample] water_leak",
+        "exposes": [
+          {
+            "name": "pump_1",
+            "label": "Pump 1",
+            "access": 7,
+            "type": "binary",
+            "endpoint": "1",
+            "property": "pump_1_1",
+            "description": "Enable first pump",
+            "value_on": "ON",
+            "value_off": "OFF"
+          },
+          {
+            "name": "pump_1_duration",
+            "label": "Pump 1 duration",
+            "access": 7,
+            "type": "numeric",
+            "endpoint": "1",
+            "property": "pump_1_duration_1",
+            "description": "Duration of pump 1",
+            "unit": "sec",
+            "value_max": 600,
+            "value_min": 0
+          },
+          {
+            "name": "pump_2",
+            "label": "Pump 2",
+            "access": 7,
+            "type": "binary",
+            "endpoint": "2",
+            "property": "pump_2_2",
+            "description": "Enable second pump",
+            "value_on": "ON",
+            "value_off": "OFF"
+          },
+          {
+            "name": "pump_3_duration",
+            "label": "Pump 3 duration",
+            "access": 7,
+            "type": "numeric",
+            "endpoint": "2",
+            "property": "pump_3_duration_2",
+            "description": "Duration of pump 2",
+            "unit": "sec",
+            "value_max": 600,
+            "value_min": 0
+          },
+          {
+            "name": "pump_3",
+            "label": "Pump 3",
+            "access": 7,
+            "type": "binary",
+            "endpoint": "3",
+            "property": "pump_3_3",
+            "description": "Enable third pump",
+            "value_on": "ON",
+            "value_off": "OFF"
+          },
+          {
+            "name": "pump_3_duration",
+            "label": "Pump 3 duration",
+            "access": 7,
+            "type": "numeric",
+            "endpoint": "3",
+            "property": "pump_3_duration_3",
+            "description": "Duration of pump 3",
+            "unit": "sec",
+            "value_max": 600,
+            "value_min": 0
+          },
+          {
+            "name": "pump_all",
+            "label": "Pump all",
+            "access": 7,
+            "type": "binary",
+            "endpoint": "4",
+            "property": "pump_all_4",
+            "description": "Enable all pumps",
+            "value_on": "ON",
+            "value_off": "OFF"
+          },
+          {
+            "name": "beeper",
+            "label": "Beeper",
+            "access": 7,
+            "type": "binary",
+            "endpoint": "5",
+            "property": "beeper_5",
+            "description": "Beeper",
+            "value_on": "ON",
+            "value_off": "OFF"
+          },
+          {
+            "name": "beeper_on_leak",
+            "label": "Beeper on leak",
+            "access": 7,
+            "type": "binary",
+            "endpoint": "1",
+            "property": "beeper_on_leak_1",
+            "description": "Beeper",
+            "value_on": "ON",
+            "value_off": "OFF"
+          },
+          {
+            "name": "water_leak",
+            "label": "Water leak",
+            "access": 1,
+            "type": "binary",
+            "property": "water_leak",
+            "description": "Indicates whether the device detected a water leak",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "full",
+            "label": "Full",
+            "access": 1,
+            "type": "binary",
+            "property": "full",
+            "description": "Indicates whether the water tank is full",
+            "value_on": true,
+            "value_off": false
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "water_leak",
+        "heuristic": "water_leak",
+        "exposeTypes": [
+          "binary",
+          "numeric"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0015",
+      "type": "EndDevice",
+      "network_address": 1015,
+      "friendly_name": "sample_smoke",
+      "manufacturer": "SMaBiT (Bitron Video)",
+      "model_id": "AV2010/24",
+      "definition": {
+        "model": "AV2010/24",
+        "vendor": "SMaBiT (Bitron Video)",
+        "description": "[sample] smoke",
+        "exposes": [
+          {
+            "name": "smoke",
+            "label": "Smoke",
+            "access": 1,
+            "type": "binary",
+            "property": "smoke",
+            "description": "Indicates whether the device detected smoke",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "battery_low",
+            "label": "Battery low",
+            "access": 1,
+            "type": "binary",
+            "property": "battery_low",
+            "description": "Indicates if the battery of this device is almost empty",
+            "category": "diagnostic",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "tamper",
+            "label": "Tamper",
+            "access": 1,
+            "type": "binary",
+            "property": "tamper",
+            "description": "Indicates whether the device is tampered",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "warning",
+            "label": "Warning",
+            "access": 2,
+            "type": "composite",
+            "property": "warning",
+            "features": [
+              {
+                "name": "mode",
+                "label": "Mode",
+                "access": 2,
+                "type": "enum",
+                "property": "mode",
+                "description": "Mode of the warning (sound effect)",
+                "values": [
+                  "stop",
+                  "burglar",
+                  "fire",
+                  "emergency",
+                  "police_panic",
+                  "fire_panic",
+                  "emergency_panic"
+                ]
+              },
+              {
+                "name": "level",
+                "label": "Level",
+                "access": 2,
+                "type": "enum",
+                "property": "level",
+                "description": "Sound level",
+                "values": [
+                  "low",
+                  "medium",
+                  "high",
+                  "very_high"
+                ]
+              },
+              {
+                "name": "strobe_level",
+                "label": "Strobe level",
+                "access": 2,
+                "type": "enum",
+                "property": "strobe_level",
+                "description": "Intensity of the strobe",
+                "values": [
+                  "low",
+                  "medium",
+                  "high",
+                  "very_high"
+                ]
+              },
+              {
+                "name": "strobe",
+                "label": "Strobe",
+                "access": 2,
+                "type": "binary",
+                "property": "strobe",
+                "description": "Turn on/off the strobe (light) during warning",
+                "value_on": true,
+                "value_off": false
+              },
+              {
+                "name": "strobe_duty_cycle",
+                "label": "Strobe duty cycle",
+                "access": 2,
+                "type": "numeric",
+                "property": "strobe_duty_cycle",
+                "description": "Length of the flash cycle",
+                "value_max": 10,
+                "value_min": 0
+              },
+              {
+                "name": "duration",
+                "label": "Duration",
+                "access": 2,
+                "type": "numeric",
+                "property": "duration",
+                "description": "Duration in seconds of the alarm",
+                "unit": "s"
+              }
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "smoke",
+        "heuristic": "smoke",
+        "exposeTypes": [
+          "binary",
+          "composite"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0016",
+      "type": "EndDevice",
+      "network_address": 1016,
+      "friendly_name": "sample_air_quality",
+      "manufacturer": "Develco",
+      "model_id": "AQSZB-110",
+      "definition": {
+        "model": "AQSZB-110",
+        "vendor": "Develco",
+        "description": "[sample] air_quality",
+        "exposes": [
+          {
+            "name": "voc",
+            "label": "Voc",
+            "access": 5,
+            "type": "numeric",
+            "property": "voc",
+            "description": "Measured VOC value",
+            "unit": "µg/m³",
+            "value_max": 270000,
+            "value_min": 0
+          },
+          {
+            "name": "air_quality",
+            "label": "Air quality",
+            "access": 1,
+            "type": "enum",
+            "property": "air_quality",
+            "description": "Measured air quality",
+            "values": [
+              "excellent",
+              "good",
+              "moderate",
+              "poor",
+              "unhealthy",
+              "out_of_range",
+              "unknown"
+            ]
+          },
+          {
+            "name": "temperature",
+            "label": "Temperature",
+            "access": 5,
+            "type": "numeric",
+            "property": "temperature",
+            "description": "Measured temperature value",
+            "unit": "°C"
+          },
+          {
+            "name": "humidity",
+            "label": "Humidity",
+            "access": 5,
+            "type": "numeric",
+            "property": "humidity",
+            "description": "Measured relative humidity",
+            "unit": "%"
+          },
+          {
+            "name": "battery",
+            "label": "Battery",
+            "access": 5,
+            "type": "numeric",
+            "property": "battery",
+            "description": "Remaining battery in %",
+            "category": "diagnostic",
+            "unit": "%",
+            "value_max": 100,
+            "value_min": 0
+          },
+          {
+            "name": "voltage",
+            "label": "Voltage",
+            "access": 5,
+            "type": "numeric",
+            "property": "voltage",
+            "description": "Reported battery voltage in millivolts",
+            "category": "diagnostic",
+            "unit": "mV"
+          },
+          {
+            "name": "battery_low",
+            "label": "Battery low",
+            "access": 1,
+            "type": "binary",
+            "property": "battery_low",
+            "description": "Indicates if the battery of this device is almost empty",
+            "category": "diagnostic",
+            "value_on": true,
+            "value_off": false
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "air_quality",
+        "heuristic": "air_quality",
+        "exposeTypes": [
+          "numeric",
+          "enum",
+          "binary"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0017",
+      "type": "EndDevice",
+      "network_address": 1017,
+      "friendly_name": "sample_siren",
+      "manufacturer": "ADEO",
+      "model_id": "LDSENK06",
+      "definition": {
+        "model": "LDSENK06",
+        "vendor": "ADEO",
+        "description": "[sample] siren",
+        "exposes": [
+          {
+            "name": "alarm_alarm_1",
+            "label": "Alarm alarm 1",
+            "access": 1,
+            "type": "binary",
+            "property": "alarm_alarm_1",
+            "description": "Indicates whether the alarm is triggered (alarm_1)",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "alarm_alarm_2",
+            "label": "Alarm alarm 2",
+            "access": 1,
+            "type": "binary",
+            "property": "alarm_alarm_2",
+            "description": "Indicates whether the alarm is triggered (alarm_2)",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "tamper",
+            "label": "Tamper",
+            "access": 1,
+            "type": "binary",
+            "property": "tamper",
+            "description": "Indicates whether the device is tampered",
+            "category": "diagnostic",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "battery_low",
+            "label": "Battery low",
+            "access": 1,
+            "type": "binary",
+            "property": "battery_low",
+            "description": "Indicates whether the battery of the device is almost empty",
+            "category": "diagnostic",
+            "value_on": true,
+            "value_off": false
+          },
+          {
+            "name": "warning",
+            "label": "Warning",
+            "access": 2,
+            "type": "composite",
+            "property": "warning",
+            "features": [
+              {
+                "name": "mode",
+                "label": "Mode",
+                "access": 2,
+                "type": "enum",
+                "property": "mode",
+                "description": "Mode of the warning (sound effect)",
+                "values": [
+                  "stop",
+                  "burglar",
+                  "fire",
+                  "emergency",
+                  "police_panic",
+                  "fire_panic",
+                  "emergency_panic"
+                ]
+              },
+              {
+                "name": "level",
+                "label": "Level",
+                "access": 2,
+                "type": "enum",
+                "property": "level",
+                "description": "Sound level",
+                "values": [
+                  "low",
+                  "medium",
+                  "high",
+                  "very_high"
+                ]
+              },
+              {
+                "name": "strobe_level",
+                "label": "Strobe level",
+                "access": 2,
+                "type": "enum",
+                "property": "strobe_level",
+                "description": "Intensity of the strobe",
+                "values": [
+                  "low",
+                  "medium",
+                  "high",
+                  "very_high"
+                ]
+              },
+              {
+                "name": "strobe",
+                "label": "Strobe",
+                "access": 2,
+                "type": "binary",
+                "property": "strobe",
+                "description": "Turn on/off the strobe (light) during warning",
+                "value_on": true,
+                "value_off": false
+              },
+              {
+                "name": "strobe_duty_cycle",
+                "label": "Strobe duty cycle",
+                "access": 2,
+                "type": "numeric",
+                "property": "strobe_duty_cycle",
+                "description": "Length of the flash cycle",
+                "value_max": 10,
+                "value_min": 0
+              },
+              {
+                "name": "duration",
+                "label": "Duration",
+                "access": 2,
+                "type": "numeric",
+                "property": "duration",
+                "description": "Duration in seconds of the alarm",
+                "unit": "s"
+              }
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "siren",
+        "heuristic": "siren",
+        "exposeTypes": [
+          "binary",
+          "composite"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0018",
+      "type": "EndDevice",
+      "network_address": 1018,
+      "friendly_name": "sample_climate_sensor",
+      "manufacturer": "Akuvox",
+      "model_id": "M423-9E",
+      "definition": {
+        "model": "M423-9E",
+        "vendor": "Akuvox",
+        "description": "[sample] climate_sensor",
+        "exposes": [
+          {
+            "name": "battery",
+            "label": "Battery",
+            "access": 1,
+            "type": "numeric",
+            "property": "battery",
+            "description": "Remaining battery in %, can take up to 24 hours before reported",
+            "category": "diagnostic",
+            "unit": "%",
+            "value_max": 100,
+            "value_min": 0
+          },
+          {
+            "name": "temperature",
+            "label": "Temperature",
+            "access": 1,
+            "type": "numeric",
+            "property": "temperature",
+            "description": "Measured temperature value",
+            "unit": "°C"
+          },
+          {
+            "name": "humidity",
+            "label": "Humidity",
+            "access": 1,
+            "type": "numeric",
+            "property": "humidity",
+            "description": "Measured relative humidity",
+            "unit": "%"
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "climate_sensor",
+        "heuristic": "climate_sensor",
+        "exposeTypes": [
+          "numeric"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0019",
+      "type": "EndDevice",
+      "network_address": 1019,
+      "friendly_name": "sample_meter",
+      "manufacturer": "AVATTO",
+      "model_id": "ZWPM16",
+      "definition": {
+        "model": "ZWPM16",
+        "vendor": "AVATTO",
+        "description": "[sample] meter",
+        "exposes": [
+          {
+            "name": "power",
+            "label": "Power",
+            "access": 1,
+            "type": "numeric",
+            "property": "power",
+            "description": "Instantaneous measured power",
+            "unit": "W"
+          },
+          {
+            "name": "voltage",
+            "label": "Voltage",
+            "access": 1,
+            "type": "numeric",
+            "property": "voltage",
+            "description": "Measured electrical potential value",
+            "unit": "V"
+          },
+          {
+            "name": "current",
+            "label": "Current",
+            "access": 1,
+            "type": "numeric",
+            "property": "current",
+            "description": "Instantaneous measured electrical current",
+            "unit": "A"
+          },
+          {
+            "name": "energy",
+            "label": "Energy",
+            "access": 1,
+            "type": "numeric",
+            "property": "energy",
+            "description": "Sum of consumed energy",
+            "unit": "kWh"
+          },
+          {
+            "name": "daily_energy",
+            "label": "Daily energy",
+            "access": 1,
+            "type": "numeric",
+            "property": "daily_energy",
+            "description": "Daily energy",
+            "unit": "kWh"
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "meter",
+        "heuristic": "meter",
+        "exposeTypes": [
+          "numeric"
+        ]
+      }
+    },
+    {
+      "ieee_address": "0xhom43sample0020",
+      "type": "EndDevice",
+      "network_address": 1020,
+      "friendly_name": "sample_multichannel",
+      "manufacturer": "Aeotec",
+      "model_id": "ZGA003",
+      "definition": {
+        "model": "ZGA003",
+        "vendor": "Aeotec",
+        "description": "[sample] multichannel",
+        "exposes": [
+          {
+            "name": "device_temperature",
+            "label": "Device temperature",
+            "access": 5,
+            "type": "numeric",
+            "property": "device_temperature",
+            "description": "Temperature of the device",
+            "category": "diagnostic",
+            "unit": "°C"
+          },
+          {
+            "name": "identify",
+            "label": "Identify",
+            "access": 2,
+            "type": "enum",
+            "property": "identify",
+            "description": "Initiate device identification",
+            "category": "config",
+            "values": [
+              "identify"
+            ]
+          },
+          {
+            "type": "switch",
+            "endpoint": "1",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 7,
+                "type": "binary",
+                "endpoint": "1",
+                "property": "state_1",
+                "description": "On/off state of the switch",
+                "value_on": "ON",
+                "value_off": "OFF",
+                "value_toggle": "TOGGLE"
+              }
+            ]
+          },
+          {
+            "type": "switch",
+            "endpoint": "2",
+            "features": [
+              {
+                "name": "state",
+                "label": "State",
+                "access": 7,
+                "type": "binary",
+                "endpoint": "2",
+                "property": "state_2",
+                "description": "On/off state of the switch",
+                "value_on": "ON",
+                "value_off": "OFF",
+                "value_toggle": "TOGGLE"
+              }
+            ]
+          },
+          {
+            "name": "power",
+            "label": "Power",
+            "access": 5,
+            "type": "numeric",
+            "endpoint": "1",
+            "property": "power_1",
+            "description": "Instantaneous measured power",
+            "unit": "W"
+          },
+          {
+            "name": "power",
+            "label": "Power",
+            "access": 5,
+            "type": "numeric",
+            "endpoint": "2",
+            "property": "power_2",
+            "description": "Instantaneous measured power",
+            "unit": "W"
+          },
+          {
+            "name": "voltage",
+            "label": "Voltage",
+            "access": 5,
+            "type": "numeric",
+            "endpoint": "1",
+            "property": "voltage_1",
+            "description": "Measured electrical potential value",
+            "homeassistant": {
+              "entityCategory": "diagnostic"
+            },
+            "unit": "V"
+          },
+          {
+            "name": "voltage",
+            "label": "Voltage",
+            "access": 5,
+            "type": "numeric",
+            "endpoint": "2",
+            "property": "voltage_2",
+            "description": "Measured electrical potential value",
+            "homeassistant": {
+              "entityCategory": "diagnostic"
+            },
+            "unit": "V"
+          },
+          {
+            "name": "current",
+            "label": "Current",
+            "access": 5,
+            "type": "numeric",
+            "endpoint": "1",
+            "property": "current_1",
+            "description": "Instantaneous measured electrical current",
+            "unit": "A"
+          },
+          {
+            "name": "current",
+            "label": "Current",
+            "access": 5,
+            "type": "numeric",
+            "endpoint": "2",
+            "property": "current_2",
+            "description": "Instantaneous measured electrical current",
+            "unit": "A"
+          },
+          {
+            "name": "energy",
+            "label": "Energy",
+            "access": 5,
+            "type": "numeric",
+            "endpoint": "1",
+            "property": "energy_1",
+            "description": "Sum of consumed energy",
+            "unit": "kWh"
+          },
+          {
+            "name": "energy",
+            "label": "Energy",
+            "access": 5,
+            "type": "numeric",
+            "endpoint": "2",
+            "property": "energy_2",
+            "description": "Sum of consumed energy",
+            "unit": "kWh"
+          },
+          {
+            "name": "action",
+            "label": "Action",
+            "access": 1,
+            "type": "enum",
+            "property": "action",
+            "description": "Triggered action (e.g. a button click)",
+            "category": "diagnostic",
+            "values": [
+              "on_3",
+              "on_4",
+              "off_3",
+              "off_4",
+              "toggle_3",
+              "toggle_4",
+              "brightness_move_to_level_3",
+              "brightness_move_to_level_4",
+              "brightness_move_up_3",
+              "brightness_move_up_4",
+              "brightness_move_down_3",
+              "brightness_move_down_4",
+              "brightness_step_up_3",
+              "brightness_step_up_4",
+              "brightness_step_down_3",
+              "brightness_step_down_4",
+              "brightness_stop_3",
+              "brightness_stop_4"
+            ]
+          }
+        ]
+      },
+      "_hom43": {
+        "tag": "multichannel",
+        "heuristic": "switch_ambiguous",
+        "exposeTypes": [
+          "numeric",
+          "enum",
+          "switch"
+        ]
+      }
+    }
+  ]
+}

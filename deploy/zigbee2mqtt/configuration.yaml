@@ -1,0 +1,23 @@
+# Modèle Zigbee2MQTT pour une installation neuve (lecteur).
+# Le port série est monté dans le conteneur en /dev/zigbee (voir compose.prod.yaml).
+# permit_join reste false : l’appairage s’ouvre uniquement depuis Home Domotics.
+homeassistant: false
+permit_join: false
+mqtt:
+  base_topic: zigbee2mqtt
+  server: mqtt://mqtt:1883
+serial:
+  port: /dev/zigbee
+  # ember = Sonoff ZBDongle-E (EFR32) ; zstack = dongles TI CC2652 / ZBDongle-P
+  adapter: ember
+frontend:
+  enabled: false
+availability:
+  enabled: true
+advanced:
+  channel: 11
+  cache_state_send_on_startup: false
+device_options:
+  filtered_cache:
+    - temperature
+    - humidity

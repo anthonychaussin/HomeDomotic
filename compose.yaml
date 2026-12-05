@@ -1,0 +1,75 @@
+# Install historique Anthony (profil pi, network_mode: host).
+# Parcours lecteur / packaging production : utiliser compose.prod.yaml + README.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: homedomotic
+      POSTGRES_USER: homedomotic
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dev_only_change_me}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U homedomotic"]
+      interval: 5s
+      retries: 10
+  mqtt:
+    image: eclipse-mosquitto:2
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt_data:/mosquitto/data
+  zigbee2mqtt:
+    profiles: ["pi"]
+    image: ghcr.io/koenkk/zigbee2mqtt:2
+    devices:
+      - "${ZIGBEE_DEVICE:-/dev/ttyUSB0}:/dev/zigbee"
+    volumes:
+      - ./zigbee2mqtt:/app/data
+    environment:
+      TZ: Europe/Berlin
+    depends_on: [mqtt]
+    restart: unless-stopped
+  server:
+    profiles: ["pi"]
+    build:
+      context: ./src
+      dockerfile: HomeDomotic.Server/Dockerfile
+      network: host
+    environment:
+      # HTTP API on 8081; nginx (web) owns public :8080. HTTPS 8443 stays on Kestrel for Android.
+      ASPNETCORE_URLS: http://+:8081
+      LOCAL_HTTP_PORT: 8081
+      LOCAL_HTTPS_PORT: 8443
+      LOCAL_CERT_PATH: /app/data/local.pfx
+      ConnectionStrings__Local: Host=127.0.0.1;Database=homedomotic;Username=homedomotic;Password=${DB_PASSWORD:-dev_only_change_me}
+      LOCAL_API_KEY: ${LOCAL_API_KEY:-dev_only_change_this_key_now}
+      MQTT_HOST: 127.0.0.1
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+      SUPABASE_HOME_ID: ${SUPABASE_HOME_ID:-}
+    network_mode: host
+    cap_add: [NET_RAW]
+    volumes:
+      - server_data:/app/data
+    depends_on:
+      db: { condition: service_healthy }
+      mqtt: { condition: service_started }
+    restart: unless-stopped
+  web:
+    profiles: ["pi"]
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      network: host
+    network_mode: host
+    depends_on:
+      - server
+    restart: unless-stopped
+volumes:
+  postgres_data:
+  mqtt_data:
+  server_data:

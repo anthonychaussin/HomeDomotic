@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HomeDomotic · Maison</title><link rel="stylesheet" href="/style.css?v=20"></head><body>
+<div class="shell"><header class="sidebar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">⌂</span> HomeDomotic</div><nav class="nav" aria-label="Navigation principale"><a href="#accueil">Accueil</a><a href="#pieces">Maison</a><a href="#automatisations">Scénarios</a><a href="/energie.html">Énergie</a><a href="#plus">Plus</a></nav></div></header><main class="content">
+<div id="sessionBar" class="session-bar" hidden><div id="status" class="status-bar" role="status"></div><p id="message" role="status" aria-live="polite"></p></div>
+<div class="card connect-card" id="connectCard"><label for="key">Clé d’accès locale</label><input id="key" type="password" autocomplete="off" placeholder="Saisir la clé du Pi"><button id="connect" type="button">Se connecter</button></div>
+
+<section class="section" id="home">
+  <header class="page-heading"><h2>Maison</h2><p>Touchez une carte pour contrôler un appareil</p></header>
+  <div id="homeRooms"></div>
+</section>
+
+<dialog id="deviceDialog" class="device-dialog">
+  <form method="dialog" class="device-dialog-bar"><button value="cancel" class="room-edit" type="submit">Fermer</button></form>
+  <div id="deviceDialogBody"></div>
+</dialog>
+<dialog id="scenarioDialog" class="device-dialog scenario-dialog">
+  <form method="dialog" class="device-dialog-bar"><button value="cancel" class="room-edit" type="submit">Fermer</button></form>
+  <div id="scenarioDialogBody"></div>
+</dialog>
+
+<section class="section" id="pieces">
+  <header class="page-heading"><h2>Maison</h2><p>Placez et classifiez vos appareils</p></header>
+  <div class="grid floorplan-grid">
+    <div class="card plan-primary">
+      <svg id="plan" viewBox="0 0 100 80.2" role="img" aria-label="Plan simplifié de l’appartement avec pièces et appareils interactifs"></svg>
+      <div class="plan-legend"><span><b>A</b> Ampoule</span><span><b>C</b> Capteur</span><span><b>P</b> Prise</span><span><b>V</b> Volet</span><span><b>H</b> Chauffage</span></div>
+      <button id="importPlanRooms" type="button">Créer les 5 pièces du plan</button>
+      <details class="plan-source"><summary>Voir le plan d’origine</summary><img src="/apartment-plan.png" alt="Plan d’origine de l’appartement, remis dans le bon sens" loading="lazy"></details>
+    </div>
+    <details class="card plan-tools" open>
+      <summary>Outils du plan</summary>
+      <h3>Placer un équipement</h3>
+      <p>Choisissez un appareil et son type, puis cliquez sur son emplacement dans le plan.</p>
+      <label for="assignDevice">Appareil</label><select id="assignDevice"></select>
+      <label for="assignRole">Type</label><select id="assignRole"><option value="light">Ampoule</option><option value="sensor">Capteur</option><option value="plug">Prise connectée</option><option value="shutter">Volet électrique</option><option value="heater">Chauffage</option><option value="remote">Télécommande (masquée)</option><option value="other">Autre</option></select>
+      <label for="assignRoom">Pièce (si le point est hors contour)</label><select id="assignRoom"></select>
+      <button id="assign" type="button">Choisir l’emplacement</button>
+      <button id="cancelPlacement" type="button" hidden>Annuler</button>
+      <p id="placementHint" class="placement-hint" role="status" aria-live="polite"></p>
+      <h3>Équipements affectés</h3><div id="assignments"></div>
+      <h3>Fenêtres et exposition</h3><div id="openings"></div>
+      <details class="room-panel" id="newRoomPanel"><summary>Tracer une nouvelle pièce</summary><p class="plan-help">Placez au moins trois points sur le plan, puis enregistrez.</p><label for="roomName">Nom de la nouvelle pièce</label><input id="roomName" placeholder="Salon"><button id="finishRoom" type="button">Enregistrer la pièce</button><button id="cancelRoom" type="button">Effacer le tracé</button></details>
+      <details class="room-panel"><summary>Gérer les pièces</summary><div id="rooms"></div></details>
+    </details>
+  </div>
+</section>
+
+<section class="section" id="automatisations">
+  <header class="page-heading"><h2>Scénarios</h2><p>Lancez, créez ou ajustez les automatismes de la maison</p></header>
+  <div id="scenarios" class="scenario-list"></div>
+  <details class="card" id="learningPanel"><summary>Habitudes détectées</summary><p>Suggestions issues de plusieurs journées. Vérifiez chaque scénario avant de l’activer.</p><div id="learningSuggestions"></div></details>
+  <details class="card workflow-editor" id="guidedEditor" open>
+    <summary>Créer ou modifier un scénario</summary>
+    <div class="workflow-header"><div><span class="eyebrow">Éditeur visuel</span><h3>Votre scénario</h3><p>Suivez les connexions de gauche à droite. Chaque bloc définit une étape.</p></div><button id="newGuidedScenario" type="button">Nouveau scénario</button></div>
+    <div class="workflow-meta"><div><label for="guideName">Nom du scénario</label><input id="guideName" placeholder="Allumer le salon au coucher du soleil"></div><label class="check-label"><input id="guideEnabled" type="checkbox"> Activer après enregistrement</label></div>
+    <div class="workflow-canvas" aria-label="Déclencheur relié à une condition puis à une action">
+      <section class="workflow-node trigger-node"><div class="node-heading"><span class="node-step">1</span><div><small>QUAND</small><h4>Déclencheur</h4></div></div><p>Ce qui lance le scénario.</p><label for="guideTrigger">Événement</label><select id="guideTrigger"><option value="device.changed">Un appareil change</option><option value="clock.at">À une heure donnée</option><option value="sunrise">Au lever du soleil</option><option value="sunset">Au coucher du soleil</option></select>
+      <div id="guideTriggerDevice"><label for="guideDevice">Appareil</label><select id="guideDevice"></select><label for="guideProperty">Propriété</label><input id="guideProperty" value="occupancy"><label for="guideValue">Valeur JSON attendue</label><input id="guideValue" value="true"></div>
+      <div id="guideTriggerClock"><label for="guideTime">Heure</label><input id="guideTime" type="time" value="18:00"><label for="guideProfile">Jours</label><select id="guideProfile"><option value="all">Tous les jours</option><option value="weekday">Semaine</option><option value="weekend">Week-end</option></select></div>
+      <div id="guideTriggerSun"><label for="guideOffset">Décalage (minutes)</label><input id="guideOffset" type="number" min="-180" max="180" value="0"></div></section>
+      <div class="workflow-connector" aria-hidden="true"><span class="connector-line"></span><span class="connector-arrow">›</span></div>
+      <section class="workflow-node condition-node"><div class="node-heading"><span class="node-step">2</span><div><small>SI</small><h4>Condition</h4></div></div><p>Un contrôle facultatif avant l’action.</p><label for="guideCondition">Vérification</label><select id="guideCondition"><option value="none">Sans condition</option><option value="device.value">Une mesure correspond</option></select><div id="guideConditionDevice"><label for="guideConditionDeviceId">Capteur</label><select id="guideConditionDeviceId"></select><label for="guideConditionProperty">Mesure</label><input id="guideConditionProperty" value="illuminance"><label for="guideConditionOperator">Comparaison</label><select id="guideConditionOperator"><option value="lt">Inférieure à</option><option value="lte">Inférieure ou égale</option><option value="gt">Supérieure à</option><option value="gte">Supérieure ou égale</option><option value="eq">Égale à</option></select><label for="guideConditionValue">Valeur JSON</label><input id="guideConditionValue" value="30"></div></section>
+      <div class="workflow-connector" aria-hidden="true"><span class="connector-line"></span><span class="connector-arrow">›</span></div>
+      <section class="workflow-node action-node"><div class="node-heading"><span class="node-step">3</span><div><small>ALORS</small><h4>Action</h4></div></div><p>Ce que la maison fera. Vous pouvez d’abord attendre un autre événement.</p>
+<label class="check-label"><input id="guideWaitEnabled" type="checkbox"> Attendre un événement avant l’action</label>
+<div id="guideWaitFields" hidden>
+  <label for="guideWaitKind">Événement attendu</label>
+  <select id="guideWaitKind"><option value="device.changed">Un appareil change</option><option value="return.motion">Passage (présence retour)</option><option value="network.enter">Arrivée réseau</option><option value="network.leave">Départ réseau</option><option value="light.turned_on">Lumière allumée</option></select>
+  <div id="guideWaitDevice"><label for="guideWaitDeviceId">Appareil</label><select id="guideWaitDeviceId"></select><label for="guideWaitProperty">Propriété</label><input id="guideWaitProperty" value="occupancy"><label for="guideWaitOperator">Comparaison</label><select id="guideWaitOperator"><option value="eq">Égale à</option><option value="lt">Inférieure à</option><option value="gt">Supérieure à</option></select><label for="guideWaitValue">Valeur JSON</label><input id="guideWaitValue" value="true"></div>
+  <div id="guideWaitNetwork" hidden><label for="guideWaitNetworkId">Appareil réseau</label><select id="guideWaitNetworkId"></select></div>
+  <label for="guideWaitTimeout">Délai max (minutes)</label><input id="guideWaitTimeout" type="number" min="1" max="1440" value="120">
+  <label for="guideWaitOnTimeout">Si le délai expire</label><select id="guideWaitOnTimeout"><option value="abort">Annuler le scénario</option><option value="continue">Continuer quand même</option></select>
+</div>
+<label for="guideAction">Action à exécuter</label><select id="guideAction"><option value="device.set">Commander un appareil</option><option value="room.lights">Éclairage d’une pièce</option><option value="home.lights.off">Éteindre toutes les lumières</option></select><div id="guideActionDevice"><label for="guideActionDeviceId">Appareil</label><select id="guideActionDeviceId"></select><label for="guideActionProperty">Propriété</label><input id="guideActionProperty" value="state"><label for="guideActionValue">Valeur JSON</label><input id="guideActionValue" value='"ON"'></div><div id="guideActionRoom"><label for="guideActionRoomId">Pièce</label><select id="guideActionRoomId"></select><label for="guideActionState">État</label><select id="guideActionState"><option value="ON">Allumer</option><option value="OFF">Éteindre</option></select></div></section>
+    </div>
+    <p id="guideError" role="alert" class="error"></p>
+    <div class="toolbar workflow-actions"><button id="guideSimulate" type="button">Simuler sans action</button><button id="guideSave" type="button">Enregistrer le scénario</button></div>
+    <pre id="guideSimulation"></pre>
+  </details>
+  <details class="card preset-panel"><summary>Partir d’un modèle de scénario</summary><label for="preset">Modèle</label><select id="preset"></select><p id="presetDescription"></p><div id="presetParameters"></div><button id="usePreset" type="button">Charger dans le workflow</button></details>
+  <details class="card" id="advancedScenario"><summary>Éditeur JSON avancé</summary><label for="scenarioJson">Scénario complet</label><textarea id="scenarioJson" spellcheck="false"></textarea><div class="toolbar"><button id="newScenario" type="button">Nouveau vide</button><button id="saveScenario" type="button">Enregistrer</button><button id="simulate" type="button">Simuler</button></div><pre id="simulation"></pre></details>
+</section>
+
+<section class="section" id="plus">
+  <header class="page-heading"><h2>Plus</h2><p>Association, mesures et outils du foyer</p></header>
+  <div class="card join-card">
+    <h3>Associer un appareil Zigbee</h3>
+    <p>Mettez l’appareil en mode appairage selon sa notice, puis ouvrez la fenêtre d’association.</p>
+    <button id="pair" type="button">Ouvrir l’association · 60 s</button>
+  </div>
+  <div class="grid overview-grid">
+    <a class="card overview-link" href="#mesures"><strong>Mesures</strong><span>Courbes jour et heure</span></a>
+    <a class="card overview-link" href="#activite"><strong>Activité</strong><span>Timeline et journal « pourquoi »</span></a>
+    <a class="card overview-link" href="#sante"><strong>Santé</strong><span>Appareils hors ligne</span></a>
+    <a class="card overview-link" href="#sauvegarde"><strong>Sauvegarde</strong><span>Exporter / restaurer la config</span></a>
+    <a class="card overview-link" href="#reglages"><strong>Réglages</strong><span>Position, météo et mode de présence</span></a>
+    <a class="card overview-link" href="#foyer"><strong>Foyer</strong><span>Membres et invitation (aperçu)</span></a>
+    <a class="card overview-link" href="#presence"><strong>Réseau</strong><span>Présence des téléphones sur le LAN</span></a>
+    <a class="card overview-link" href="#mobile"><strong>Android</strong><span>Association locale du téléphone</span></a>
+    <a class="card overview-link" href="#action"><strong>Action JSON</strong><span>Commande manuelle avancée</span></a>
+  </div>
+</section>
+
+<section class="section" id="foyer">
+  <p class="back-link"><a href="#plus">← Plus</a></p>
+  <header class="page-heading"><h2>Foyer</h2><p>Multi-utilisateur via Supabase Auth et RLS</p></header>
+  <div class="card">
+    <h3>Invitation (aperçu)</h3>
+    <p>Les membres du foyer partagent déjà le même projet Supabase (Auth + politiques RLS). Un écran d’invitation dédié (lien magique / code) arrivera ensuite ; pour l’instant, créez un compte sur le même projet et associez-le au foyer côté base.</p>
+    <p class="muted">Stub U6 — pas d’envoi d’invitation depuis cette page.</p>
+  </div>
+</section>
+
+<section class="section" id="mesures">
+  <p class="back-link"><a href="#plus">← Plus</a></p>
+  <header class="page-heading"><h2>Mesures</h2><p>Température, humidité et luminosité — axes en jour et heure (Europe/Berlin)</p></header>
+  <div class="card">
+    <div class="metric-toolbar">
+      <label for="metricDevice">Capteur</label>
+      <select id="metricDevice"></select>
+      <label for="metricProperty">Mesure</label>
+      <select id="metricProperty">
+        <option value="temperature">Température</option>
+        <option value="humidity">Humidité</option>
+        <option value="illuminance">Luminosité</option>
+      </select>
+      <label for="metricHours">Période</label>
+      <select id="metricHours">
+        <option value="24">24 h</option>
+        <option value="48">48 h</option>
+        <option value="168" selected>7 jours</option>
+        <option value="720">30 jours</option>
+      </select>
+      <button id="metricReload" type="button">Actualiser</button>
+    </div>
+    <p id="metricTip" class="muted">Choisissez un capteur, puis touchez un point pour voir le jour et l’heure.</p>
+    <div id="metricChart" class="metric-chart" role="img" aria-label="Courbe des mesures"></div>
+  </div>
+</section>
+
+<section class="section" id="activite">
+  <p class="back-link"><a href="#plus">← Plus</a></p>
+  <header class="page-heading"><h2>Activité</h2><p>Exécutions récentes et journal d’explication</p></header>
+  <div class="grid">
+    <div class="card"><h3>Timeline des scénarios</h3><div id="runsTimeline"></div></div>
+    <div class="card"><h3>Pourquoi ?</h3><p class="muted">Décisions d’ouverture / blocage (ex. volets).</p><div id="decisionsLog"></div></div>
+    <div class="card"><h3>Et si…</h3><p class="muted">Simulation sans action réelle (horloge fictive).</p>
+      <label for="whatIfScenario">Scénario</label><select id="whatIfScenario"></select>
+      <label for="whatIfTime">Heure fictive</label><input id="whatIfTime" type="time" value="08:55">
+      <label for="whatIfProfile">Profil du jour</label>
+      <select id="whatIfProfile"><option value="weekday">Semaine</option><option value="weekend">Week-end</option><option value="away">Absent</option></select>
+      <button id="whatIfRun" type="button">Simuler</button>
+      <pre id="whatIfResult" class="muted"></pre>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="sante">
+  <p class="back-link"><a href="#plus">← Plus</a></p>
+  <header class="page-heading"><h2>Santé Zigbee</h2><p>Appareils hors ligne regroupés</p></header>
+  <div class="card" id="healthDevices"></div>
+</section>
+
+<section class="section" id="sauvegarde">
+  <p class="back-link"><a href="#plus">← Plus</a></p>
+  <header class="page-heading"><h2>Sauvegarde</h2><p>Export / restauration de la configuration locale</p></header>
+  <div class="card">
+    <button id="backupExport" type="button">Exporter la config</button>
+    <label for="backupFile">Restaurer depuis un fichier JSON</label>
+    <input id="backupFile" type="file" accept="application/json,.json">
+    <button id="backupRestore" type="button">Restaurer</button>
+    <p id="backupStatus" role="status"></p>
+  </div>
+</section>
+
+<section class="section" id="presence">
+  <p class="back-link"><a href="#plus">← Plus</a></p>
+  <header class="page-heading"><h2>Réseau</h2><p>Présence des téléphones sur le LAN</p></header>
+  <div class="grid"><div class="card"><p>Le Pi détecte les appareils visibles sur le réseau local. « Incertain » ne déclenche aucun départ.</p><div id="discovered"></div><label>Nom</label><input id="networkName" placeholder="Mon téléphone"><label>Adresse IPv4</label><input id="networkIp" placeholder="192.168.1.42"><label>Adresse MAC du Wi-Fi domestique</label><input id="networkMac" placeholder="aa:bb:cc:dd:ee:ff"><label>Délai d’absence (minutes)</label><input id="networkDelay" type="number" min="1" max="120" value="15"><button id="trackNetwork" type="button">Suivre cet appareil</button></div><div class="card" id="networkItems"></div></div>
+</section>
+
+<section class="section" id="reglages">
+  <p class="back-link"><a href="#plus">← Plus</a></p>
+  <header class="page-heading"><h2>Réglages</h2><p>Position, météo et présence</p></header>
+  <div class="grid"><div class="card"><h3>Position du foyer</h3><p>Elle sert à calculer les heures de lever et coucher du soleil et à afficher la météo locale.</p><button id="useLocation" type="button">Utiliser la position de cet appareil</button><p id="locationStatus" role="status" aria-live="polite"></p><details class="manual-location"><summary>Saisir ou corriger la position</summary><label for="latitude">Latitude</label><input id="latitude" type="number" step="any" min="-90" max="90"><label for="longitude">Longitude</label><input id="longitude" type="number" step="any" min="-180" max="180"><label for="timeZone">Fuseau horaire</label><input id="timeZone" value="Europe/Berlin"><button id="saveSettings" type="button">Enregistrer cette position</button></details><div id="weather" class="weather-summary" role="status"></div><small>Prévisions : <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</small></div>
+  <div class="card"><h3>Présence dans la maison</h3><p>Le mode « Absent » peut empêcher certains scénarios de se lancer. Un départ choisi ici reste prioritaire sur les changements automatiques ; « Présent » réactive le fonctionnement habituel.</p><label for="mode">Mode actuel</label><select id="mode"><option value="home">Présent</option><option value="away">Absent</option><option value="vacation">Vacances</option></select><button id="saveMode" type="button">Enregistrer le mode</button><p class="muted">Vacances bloque les ouvertures solaires comme Absent, sans changer le profil horaire.</p><div class="setting-divider"><h3>Exception pour une journée</h3><p>Choisissez le profil utilisé par les scénarios horaires à cette date : semaine, week-end ou absent. Cela ne change pas le mode de présence ci-dessus.</p><label for="exceptionDate">Date</label><input id="exceptionDate" type="date"><label for="exceptionProfile">Profil de la journée</label><select id="exceptionProfile"><option value="weekday">Comme un jour de semaine</option><option value="weekend">Comme un week-end</option><option value="away">Profil absent</option></select><button id="saveException" type="button">Ajouter l’exception</button><div id="exceptions"></div></div></div></div>
+</section>
+
+<section class="section" id="mobile">
+  <p class="back-link"><a href="#plus">← Plus</a></p>
+  <header class="page-heading"><h2>Android</h2><p>Association locale du téléphone</p></header>
+  <div class="card"><p>Créez un code temporaire pour associer un téléphone sur le même réseau.</p><button id="mobilePair" type="button">Créer un code (5 min)</button><p id="mobilePairInfo" role="status"></p><div id="mobileClients"></div></div>
+</section>
+
+<section class="section" id="action">
+  <p class="back-link"><a href="#plus">← Plus</a></p>
+  <header class="page-heading"><h2>Action JSON</h2><p>Commande manuelle avancée — la publication MQTT ne confirme pas l’état physique</p></header>
+  <div class="card compact"><label for="actionDevice">Appareil</label><select id="actionDevice"></select><label for="actionProperty">Propriété</label><input id="actionProperty" value="state"><label for="actionValue">Valeur JSON</label><input id="actionValue" value='"ON"'><button id="send" type="button">Exécuter</button></div>
+</section>
+</main></div>
+<script src="/profiles.js?v=5"></script><script src="/app.js?v=35"></script></body></html>

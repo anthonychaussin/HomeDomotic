@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HomeDomotic.Server/HomeDomotic.Server.csproj" />
+    <Project Path="src/HomeDomotic.Domain/HomeDomotic.Domain.csproj" />
+    <Project Path="src/HomeDomotic.Application/HomeDomotic.Application.csproj" />
+    <Project Path="src/HomeDomotic.Infrastructure/HomeDomotic.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HomeDomotic.Tests/HomeDomotic.Tests.csproj" />
+  </Folder>
+</Solution>
