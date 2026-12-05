@@ -3,7 +3,8 @@
 Pilotez vos objets **Zigbee** depuis un **Raspberry Pi** : interface web locale, découverte automatique, commandes limitées aux capacités Zigbee2MQTT, et **relais distant via votre projet Supabase** (obligatoire).
 
 > **Dépôt** : [`anthonychaussin/HomeDomotic`](https://github.com/anthonychaussin/HomeDomotic) (public).  
-> **Images Docker** : `ghcr.io/anthonychaussin/homedomotic-{server,web}` (publiques, tag `vX.Y.Z` via CI). Avant la première release, `compose.prod.yaml` peut encore **builder localement** (`pull_policy: missing`).
+> **Images Docker** : `ghcr.io/anthonychaussin/homedomotic-{server,web}` (publiques, tag `vX.Y.Z` via CI). Avant la première release, `compose.prod.yaml` peut encore **builder localement** (`pull_policy: missing`).  
+> **Licence** : [MIT](LICENSE) — Copyright (c) 2026 Anthony Cyndora.
 
 Source de vérité installation : **ce README**. Pour un agent IA : [`AGENTS.md`](AGENTS.md) (référence ce guide, ne le duplique pas).  
 Technique / historique : [`docs/developpement.md`](docs/developpement.md). Compatibilité : [`docs/compatibilite-zigbee.md`](docs/compatibilite-zigbee.md). Android : [`deploy/ANDROID.md`](deploy/ANDROID.md).
@@ -200,3 +201,9 @@ Zigbee ↔ USB ↔ Zigbee2MQTT ↔ Mosquitto ↔ API ASP.NET ↔ PostgreSQL loca
 Android ──LAN── HTTPS:HTTPS_PORT ──► API
        ──WAN── Auth + RLS (clé publishable)
 ```
+
+---
+
+## Licence
+
+Distribué sous licence **MIT**. Voir [`LICENSE`](LICENSE). Copyright (c) 2026 Anthony Cyndora.
