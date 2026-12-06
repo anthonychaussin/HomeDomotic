@@ -6,6 +6,7 @@ import { HomePage } from "./pages/HomePage";
 import { PlanPage } from "./pages/PlanPage";
 import { ScenariosPage } from "./pages/ScenariosPage";
 import { EnergyPage } from "./pages/EnergyPage";
+import { EquipmentsPage } from "./pages/EquipmentsPage";
 import { PlusRoutes } from "./pages/PlusPages";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -25,6 +26,7 @@ export default function App() {
         }
       >
         <Route index element={<HomePage />} />
+        <Route path="equipements" element={<EquipmentsPage />} />
         <Route path="maison" element={<PlanPage />} />
         <Route path="scenarios" element={<ScenariosPage />} />
         <Route path="energie" element={<EnergyPage />} />

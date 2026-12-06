@@ -3,6 +3,7 @@ import { getLocalKey } from "../lib/api";
 
 const links = [
   { to: "/", label: "Accueil", end: true },
+  { to: "/equipements", label: "Équipements" },
   { to: "/maison", label: "Maison" },
   { to: "/scenarios", label: "Scénarios" },
   { to: "/energie", label: "Énergie" },
