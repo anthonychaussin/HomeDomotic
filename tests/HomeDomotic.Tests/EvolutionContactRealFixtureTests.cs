@@ -42,9 +42,14 @@ public sealed class EvolutionContactRealFixtureTests
     public void Porte_fenetre_sejour1_ouverte_a_10h30_fermee_avant()
     {
         var openAt = DateTimeOffset.Parse("2026-12-06T10:30:09+01:00");
-        Assert.False(OpenAt(PfSejour1, openAt.AddMinutes(-1))); // 10:29 fermée
-        Assert.True(OpenAt(PfSejour1, openAt));                 // 10:30 ouverte
-        Assert.True(OpenAt(PfSejour1, openAt.AddHours(1)));     // 11:30 toujours ouverte
+        // Cran minute 10:30 = évaluation en fin de minute (10:30:59.999)
+        var minute1030End = DateTimeOffset.Parse("2026-12-06T10:30:00+01:00").AddMilliseconds(59_999);
+        var minute1029End = DateTimeOffset.Parse("2026-12-06T10:29:00+01:00").AddMilliseconds(59_999);
+        Assert.False(OpenAt(PfSejour1, minute1029End)); // 10:29 encore fermée
+        Assert.False(OpenAt(PfSejour1, openAt.AddMilliseconds(-1))); // juste avant 10:30:09
+        Assert.True(OpenAt(PfSejour1, openAt));          // à l’événement
+        Assert.True(OpenAt(PfSejour1, minute1030End));   // cran UI « 10:30 »
+        Assert.True(OpenAt(PfSejour1, openAt.AddHours(1)));
     }
 
     [Fact]

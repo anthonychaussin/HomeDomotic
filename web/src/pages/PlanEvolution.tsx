@@ -153,7 +153,8 @@ export function PlanEvolution({
 
   const frameBags = useMemo(() => {
     if (!timestamps.length || !chronological) return [] as Map<string, Record<string, number | boolean | string>>[];
-    return timestamps.map((at) => bagsAtTime(series, at));
+    // Fin de minute : un contact à 10:30:09 doit apparaître sur le cran « 10:30 ».
+    return timestamps.map((at) => bagsAtTime(series, at + 59_999));
   }, [timestamps, series, chronological]);
 
   useEffect(() => {
