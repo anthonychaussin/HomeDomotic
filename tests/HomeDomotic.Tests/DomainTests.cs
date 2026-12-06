@@ -511,6 +511,11 @@ public sealed class DomainTests
             JsonSerializer.SerializeToElement(new { presence = true })));
         Assert.True(AutomationEngine.TryOccupied(
             JsonSerializer.SerializeToElement(new { presence = true }), out var occupied) && occupied);
+        // Linky / TH sans occupancy|presence : ne doivent pas compter comme « pièce occupée ».
+        Assert.False(AutomationEngine.TryOccupied(
+            JsonSerializer.SerializeToElement(new { temperature = 19.4, humidity = 31.2 }), out _));
+        Assert.False(AutomationEngine.TryOccupied(
+            JsonSerializer.SerializeToElement(new { apparent_power = 350, current_tarif = "BBR(" }), out _));
     }
 
     [Fact]

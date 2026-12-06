@@ -978,15 +978,19 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
     private async Task<bool> RoomIsClearForAsync(IReadOnlyList<string> sensorIds,
         IReadOnlyDictionary<string, Device> byId, DateTimeOffset now, TimeSpan clearFor)
     {
+        // Ne juger que les capteurs occupancy/presence. Un Linky ou TH placé en role=sensor
+        // ne doit pas bloquer l’extinction (sinon la pièce n’est jamais « vide »).
+        var presenceSensors = 0;
         foreach (var sensorId in sensorIds)
         {
             if (!byId.TryGetValue(sensorId, out var device)) return false;
             using var state = JsonDocument.Parse(device.State);
-            if (!TryOccupied(state.RootElement, out var occupied)) return false;
+            if (!TryOccupied(state.RootElement, out var occupied)) continue;
+            presenceSensors++;
             if (occupied) return false;
             if (await store.WasOccupiedSinceAsync(sensorId, now.Add(-clearFor), now)) return false;
         }
-        return sensorIds.Count > 0;
+        return presenceSensors > 0;
     }
 
     private async Task<bool> NeedsFadeAsync(string deviceId, DateTimeOffset now)
