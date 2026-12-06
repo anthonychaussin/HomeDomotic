@@ -435,23 +435,31 @@ public sealed class Store(IConfiguration config) : IDeviceStore
         cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("limit", limit);
         await using var r = await cmd.ExecuteReaderAsync(); while (await r.ReadAsync()) result.Add(new(r.GetString(0), JsonDocument.Parse(r.GetString(1)).RootElement.Clone(), r.GetFieldValue<DateTimeOffset>(2))); return result;
     }
-    public async Task<List<MetricEventRow>> GetMetricEventsInRangeAsync(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<string> properties, int limit = 20000)
+    public async Task<MetricEventsPage> GetMetricEventsInRangeAsync(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<string> properties, int limit = 50000)
     {
         var result = new List<MetricEventRow>();
-        if (properties.Count == 0 || from >= to) return result;
+        var truncated = new List<string>();
+        if (properties.Count == 0 || from >= to) return new MetricEventsPage(result, truncated, new Dictionary<string, int>());
         await using var db = new NpgsqlConnection(Cs); await db.OpenAsync();
-        // La puissance inonde metric_events (~600/h) : réserver un budget séparé pour
-        // ne pas écraser contact / présence / température (limite globale 20k).
-        var capped = Math.Clamp(limit, 1, 50000);
+        // Sparse (T/HR/contact…) budget large ; power sous-échantillonné à 1 point / appareil / minute.
+        var capped = Math.Clamp(limit, 1, 100_000);
         var wantsPower = properties.Contains("power");
         var sparse = properties.Where(p => p != "power").ToArray();
-        var sparseLimit = wantsPower ? Math.Max(capped / 2, 5000) : capped;
-        var powerLimit = wantsPower ? Math.Max(capped - sparseLimit, 5000) : 0;
+        var sparseLimit = wantsPower ? Math.Max(capped - 20_000, 20_000) : capped;
+        var powerLimit = wantsPower ? 20_000 : 0;
 
         if (sparse.Length > 0)
-            await AppendMetricEventsAsync(db, result, from, to, sparse, sparseLimit);
+        {
+            var before = result.Count;
+            await AppendMetricEventsAsync(db, result, from, to, sparse, sparseLimit, downsampleMinute: false);
+            if (result.Count - before >= sparseLimit) truncated.Add("sparse");
+        }
         if (powerLimit > 0)
-            await AppendMetricEventsAsync(db, result, from, to, ["power"], powerLimit);
+        {
+            var before = result.Count;
+            await AppendMetricEventsAsync(db, result, from, to, ["power"], powerLimit, downsampleMinute: true);
+            if (result.Count - before >= powerLimit) truncated.Add("power");
+        }
 
         result.Sort((a, b) =>
         {
@@ -460,7 +468,8 @@ public sealed class Store(IConfiguration config) : IDeviceStore
             c = string.CompareOrdinal(a.DeviceId, b.DeviceId);
             return c != 0 ? c : string.CompareOrdinal(a.Property, b.Property);
         });
-        return result;
+        var counts = result.GroupBy(r => r.Property).ToDictionary(g => g.Key, g => g.Count());
+        return new MetricEventsPage(result, truncated, counts);
     }
 
     private static async Task AppendMetricEventsAsync(
@@ -469,16 +478,31 @@ public sealed class Store(IConfiguration config) : IDeviceStore
         DateTimeOffset from,
         DateTimeOffset to,
         string[] properties,
-        int limit)
+        int limit,
+        bool downsampleMinute)
     {
-        await using var cmd = new NpgsqlCommand("""
+        var sql = downsampleMinute
+            ? """
+            select device_id, property, value::text, recorded_at from (
+              select distinct on (device_id, date_trunc('minute', recorded_at))
+                device_id, property, value::text, recorded_at
+              from metric_events
+              where recorded_at >= @from and recorded_at <= @to
+                and property = any(@props)
+              order by device_id, date_trunc('minute', recorded_at), recorded_at desc
+            ) d
+            order by recorded_at, device_id, property
+            limit @limit
+            """
+            : """
             select device_id, property, value::text, recorded_at
             from metric_events
             where recorded_at >= @from and recorded_at <= @to
               and property = any(@props)
             order by recorded_at, device_id, property
             limit @limit
-            """, db);
+            """;
+        await using var cmd = new NpgsqlCommand(sql, db);
         cmd.Parameters.AddWithValue("from", from);
         cmd.Parameters.AddWithValue("to", to);
         cmd.Parameters.Add(new NpgsqlParameter("props", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = properties });

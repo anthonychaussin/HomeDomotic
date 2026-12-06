@@ -53,8 +53,8 @@ public sealed class ApplicationTests
         public Task<List<MetricHour>> GetClosedEnvironmentHoursPendingSyncAsync() => Task.FromResult(new List<MetricHour>());
         public Task MarkEnvironmentHoursSyncedAsync(IReadOnlyList<MetricHour> hours) => Task.CompletedTask;
         public Task<List<MetricEvent>> GetMetricEventsAsync(string id, int limit = 100) => Task.FromResult(new List<MetricEvent>());
-        public Task<List<MetricEventRow>> GetMetricEventsInRangeAsync(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<string> properties, int limit = 20000) =>
-            Task.FromResult(new List<MetricEventRow>());
+        public Task<MetricEventsPage> GetMetricEventsInRangeAsync(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<string> properties, int limit = 50000) =>
+            Task.FromResult(new MetricEventsPage([], [], new Dictionary<string, int>()));
         public Task PruneHistoryAsync() => Task.CompletedTask;
         public Task<bool> WasLightTurnedOnSinceAsync(string deviceId, DateTimeOffset since) => Task.FromResult(false);
         public Task<bool> CoverOverriddenSinceAsync(string deviceId, DateTimeOffset since) => Task.FromResult(false);
