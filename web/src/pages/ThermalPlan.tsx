@@ -58,6 +58,7 @@ export function ThermalPlan({
   highlightHeaters = false,
   interiorDoors = [],
   onToggleInteriorDoor,
+  scaleRange,
 }: {
   metric: "temperature" | "humidity";
   rooms: Room[];
@@ -73,6 +74,8 @@ export function ThermalPlan({
   /** Portes intérieures (ouverte = échange thermique). */
   interiorDoors?: ResolvedInteriorDoor[];
   onToggleInteriorDoor?: (id: string) => void;
+  /** Échelle figée (ex. min/max de la période Évolution). */
+  scaleRange?: { low: number; high: number };
 }) {
   void _hideLegend;
   const source = devicesOverride || devices;
@@ -98,8 +101,10 @@ export function ThermalPlan({
   const outside = samples.find(s => s.room?.name === "Terrasse");
   const values = indoor.map(s => s.t);
   if (showTerrace && outside) values.push(outside.t);
-  const low = values.length ? Math.floor(Math.min(...values)) : 0;
-  const high = Math.max(low + 1, Math.ceil(Math.max(...values)));
+  const liveLow = values.length ? Math.floor(Math.min(...values)) : 0;
+  const liveHigh = Math.max(liveLow + 1, Math.ceil(Math.max(...values, liveLow + 1)));
+  const low = scaleRange ? scaleRange.low : liveLow;
+  const high = scaleRange ? Math.max(scaleRange.high, scaleRange.low + 1) : liveHigh;
   const heat = useMemo(() => {
     if (!indoor.length) return null;
     const canvas = document.createElement("canvas");

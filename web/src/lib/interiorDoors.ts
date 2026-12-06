@@ -1,5 +1,5 @@
 import { parseState, type ConfigItem, type Device } from "./api";
-import { INTERIOR_DOORS, type InteriorDoorId } from "./thermalDistance";
+import { INTERIOR_DOORS, REMOVED_INTERIOR_DOOR_IDS, type InteriorDoorId } from "./thermalDistance";
 
 export type InteriorDoorState = {
   id: InteriorDoorId;
@@ -39,6 +39,8 @@ export function parseInteriorDoorStates(configs: ConfigItem[]): Map<InteriorDoor
   const doors = (doc?.data.doors as InteriorDoorState[] | undefined) || [];
   for (const row of doors) {
     if (!row || typeof row.id !== "string") continue;
+    // Ignore les clés retirées (ex. entry-living = ouverture permanente).
+    if ((REMOVED_INTERIOR_DOOR_IDS as readonly string[]).includes(row.id)) continue;
     if (!INTERIOR_DOORS.some((d) => d.id === row.id)) continue;
     map.set(row.id as InteriorDoorId, {
       id: row.id as InteriorDoorId,
@@ -48,6 +50,13 @@ export function parseInteriorDoorStates(configs: ConfigItem[]): Map<InteriorDoor
     });
   }
   return map;
+}
+
+/** True si la config stockée contient encore une clé à purger. */
+export function interiorDoorsNeedMigration(configs: ConfigItem[]): boolean {
+  const doc = interiorDoorsDoc(configs);
+  const doors = (doc?.data.doors as { id?: string }[] | undefined) || [];
+  return doors.some((row) => row?.id && (REMOVED_INTERIOR_DOOR_IDS as readonly string[]).includes(row.id));
 }
 
 /** État effectif pour le calcul thermique + l’affichage. */

@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, parseState, type ConfigItem } from "../lib/api";
 import { roleLabels } from "../lib/profiles";
 import { useHomeData } from "../hooks/useHomeData";
 import {
   interiorDoorsDoc,
+  interiorDoorsNeedMigration,
   parseInteriorDoorStates,
   resolveInteriorDoors,
   serializeInteriorDoors,
@@ -40,6 +41,23 @@ export function PlanPage() {
       }),
     [devices]
   );
+  const migratedDoors = useRef(false);
+
+  // Purge entry-living (ouverture permanente) de la config sync si encore présent.
+  useEffect(() => {
+    if (migratedDoors.current || data.loading || !interiorDoorsNeedMigration(data.configs)) return;
+    const existing = interiorDoorsDoc(data.configs);
+    if (!existing) return;
+    migratedDoors.current = true;
+    const states = parseInteriorDoorStates(data.configs);
+    const body = { kind: "interior_doors", data: serializeInteriorDoors(states) };
+    void api(`config/${existing.id}`, "PUT", body)
+      .then(() => data.refresh())
+      .catch(() => {
+        migratedDoors.current = false;
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- migration one-shot
+  }, [data.configs, data.loading]);
 
   const roomPolygons = useMemo(
     () =>

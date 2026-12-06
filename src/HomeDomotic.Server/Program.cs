@@ -130,6 +130,17 @@ app.MapGet("/api/devices/{id}/linky", async (string id, DateTimeOffset since, Li
 app.MapGet("/api/devices/{id}/history", async (string id, int? hours, IDeviceStore s) => !Validation.ValidId(id) || hours is < 1 or > 8760 ? Results.BadRequest("Paramètres invalides.") : !await s.DeviceExistsAsync(id) ? Results.NotFound() : Results.Ok(await s.GetMetricHoursAsync(id, hours ?? 168)));
 app.MapGet("/api/metrics", async (int? hours, IDeviceStore s) =>
     hours is < 1 or > 8760 ? Results.BadRequest("Paramètres invalides.") : Results.Ok(await s.GetMetricHoursAsync(null, hours ?? 168)));
+app.MapGet("/api/metrics/events", async (DateTimeOffset? from, DateTimeOffset? to, IDeviceStore s) =>
+{
+    var end = to ?? DateTimeOffset.UtcNow;
+    var start = from ?? end.AddHours(-24);
+    if (start >= end) return Results.BadRequest("Fenêtre invalide.");
+    if (end - start > TimeSpan.FromHours(24.01)) return Results.BadRequest("Période max. 24 h.");
+    // Garde-fou : pas plus loin que ~26 h en arrière (marge fuseau).
+    if (start < DateTimeOffset.UtcNow.AddHours(-26)) return Results.BadRequest("Fenêtre hors des dernières 24 h.");
+    string[] props = ["temperature", "humidity", "contact", "occupancy", "presence", "state", "position"];
+    return Results.Ok(await s.GetMetricEventsInRangeAsync(start, end, props));
+});
 app.MapGet("/api/energy/plugs", async (int? hours, double? houseKwh, bool? stack, string? linkyId, DateTimeOffset? from, DateTimeOffset? to, IDeviceStore s) =>
 {
     if (hours is < 1 or > 8760) return Results.BadRequest("Paramètres invalides.");
