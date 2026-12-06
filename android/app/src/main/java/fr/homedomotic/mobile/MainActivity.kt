@@ -175,7 +175,8 @@ private fun HomeApp(controller: MobileController, advanced: () -> Unit) {
                                     controller.removeDevice(device) { selectedDevice = null }
                                 },
                                 onMetrics = { openMore("metrics") },
-                                onSaveSchedule = { id, data -> controller.saveDeviceSchedule(id, data) }
+                                onSaveSchedule = { id, data -> controller.saveDeviceSchedule(id, data) },
+                                controller = controller,
                             )
                         }
                     }
