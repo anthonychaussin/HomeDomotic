@@ -42,24 +42,49 @@ export function Heaters() {
   </g>;
 }
 
-export function ThermalPlan({rooms,pins,devices,metric}: {metric:"temperature" | "humidity"; rooms:Room[]; pins:Pin[]; devices:Device[]}) {
+export { contactLocations };
+
+export function ThermalPlan({
+  rooms,
+  pins,
+  devices,
+  metric,
+  devicesOverride,
+  hideLegend: _hideLegend,
+  presencePins = [],
+  highlightHeaters = false,
+}: {
+  metric: "temperature" | "humidity";
+  rooms: Room[];
+  pins: Pin[];
+  devices: Device[];
+  /** États synthétiques (ex. mode Évolution). */
+  devicesOverride?: Device[];
+  hideLegend?: boolean;
+  /** Pastilles présence (mode Évolution). */
+  presencePins?: { id: string; x: number; y: number; name: string }[];
+  /** Met en évidence les radiateurs d’appoint allumés. */
+  highlightHeaters?: boolean;
+}) {
+  void _hideLegend;
+  const source = devicesOverride || devices;
   const humidity = metric === "humidity";
   const unit = humidity ? "%" : "°C";
   const [showTerrace, setShowTerrace] = useState(() => localStorage.getItem("thermal.terrace") !== "hidden");
   const contacts = useMemo(() => contactLocations.map(location => {
-    const device = devices.find(d => d.id === location.id);
+    const device = source.find(d => d.id === location.id);
     const value = device && parseState(device).contact;
     const known = typeof value === "boolean" && device?.availability !== "offline" && device?.stateFresh !== false;
     return { ...location, state: known ? (value ? "fermée" : "ouverte") : "inconnue" };
-  }), [devices]);
+  }), [source]);
   const samples = useMemo(() => pins.flatMap(p => {
-    const device = devices.find(d => d.id === p.deviceId);
+    const device = source.find(d => d.id === p.deviceId);
     if (!device) return [];
     const t = parseState(device)[metric];
     if (typeof t !== "number" || !Number.isFinite(t) || (humidity && (t < 0 || t > 100))) return [];
     const room = rooms.find(r => contains(r,p.x,p.y));
     return [{...p,t,room, label:p.name === "Capteur Salon" ? "Cuisine · Capteur Salon" : p.name}];
-  }),[pins,devices,rooms,metric,humidity]);
+  }),[pins,source,rooms,metric,humidity]);
   const indoor = useMemo(() => samples.filter(s => s.room && s.room.name !== "Terrasse"), [samples]);
   const outside = samples.find(s => s.room?.name === "Terrasse");
   const values = indoor.map(s => s.t);
@@ -147,6 +172,32 @@ export function ThermalPlan({rooms,pins,devices,metric}: {metric:"temperature" |
             />
           )}
           <Heaters />
+          {highlightHeaters ? (
+            <g fill="none" stroke="#de6949" strokeWidth="0.45" opacity="0.95" pointerEvents="none">
+              <rect x="75.05" y="6.6" width="1.45" height="5.05" rx=".35" />
+              <rect x="59.65" y="68.35" width="5.5" height="1.45" rx=".35" />
+              <title>Chauffage d’appoint allumé</title>
+            </g>
+          ) : null}
+          {contacts
+            .filter((c) => c.state === "ouverte")
+            .map((c) => (
+              <g key={`open-${c.id}`} pointerEvents="none">
+                <title>
+                  {c.label} · ouverte
+                </title>
+                <circle cx={c.x} cy={c.y} r="1.35" fill="#1a1218" stroke="#F2C27A" strokeWidth="0.35" />
+                <text x={c.x} y={c.y + 0.55} fontSize="1.5" textAnchor="middle" fill="#F2C27A">
+                  O
+                </text>
+              </g>
+            ))}
+          {presencePins.map((p) => (
+            <g key={`pres-${p.id}`} pointerEvents="none">
+              <title>{p.name} · présence</title>
+              <circle cx={p.x} cy={p.y} r="1.2" fill="#7ADBCB" opacity="0.85" />
+            </g>
+          ))}
           {samples.map((s, i) => (
             <g key={s.id}>
               <title>

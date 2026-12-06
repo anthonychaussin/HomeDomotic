@@ -3,6 +3,7 @@ import { api, type ConfigItem } from "../lib/api";
 import { roleLabels } from "../lib/profiles";
 import { useHomeData } from "../hooks/useHomeData";
 import { ThermalPlan } from "./ThermalPlan";
+import { PlanEvolution } from "./PlanEvolution";
 import { Btn, Card, Field, Input, Muted, PageTitle, Seg, Select } from "../ui/primitives";
 
 const roleOptions = Object.entries(roleLabels);
@@ -18,6 +19,7 @@ export function PlanPage() {
   const [draftRoom, setDraftRoom] = useState<{ name: string; points: number[][] } | null>(null);
   const [metric, setMetric] = useState<"temperature" | "humidity">("temperature");
   const [editPlan, setEditPlan] = useState(false);
+  const [mode, setMode] = useState<"live" | "evolution">("live");
 
   const devices = data.devices;
   const selectedDevice = deviceId || devices[0]?.id || "";
@@ -108,13 +110,23 @@ export function PlanPage() {
 
       <div className="mt-3 flex flex-wrap gap-2 items-center">
         <Seg
-          value={metric}
-          onChange={(id) => setMetric(id as "temperature" | "humidity")}
+          value={mode}
+          onChange={(id) => setMode(id as "live" | "evolution")}
           options={[
-            { id: "temperature", label: "Température" },
-            { id: "humidity", label: "Humidité" },
+            { id: "live", label: "Maintenant" },
+            { id: "evolution", label: "Évolution" },
           ]}
         />
+        {mode === "live" ? (
+          <Seg
+            value={metric}
+            onChange={(id) => setMetric(id as "temperature" | "humidity")}
+            options={[
+              { id: "temperature", label: "Température" },
+              { id: "humidity", label: "Humidité" },
+            ]}
+          />
+        ) : null}
         <Btn variant={editPlan ? "primary" : "ghost"} onClick={() => setEditPlan((v) => !v)}>
           {editPlan ? "Masquer l’édition" : "Éditer le plan"}
         </Btn>
@@ -122,7 +134,11 @@ export function PlanPage() {
 
       <div className="mt-4">
         <Card className="p-3">
-          <ThermalPlan rooms={roomPolygons} pins={pins} devices={devices} metric={metric} />
+          {mode === "live" ? (
+            <ThermalPlan rooms={roomPolygons} pins={pins} devices={devices} metric={metric} />
+          ) : (
+            <PlanEvolution rooms={roomPolygons} pins={pins} devices={devices} />
+          )}
         </Card>
       </div>
 

@@ -128,6 +128,8 @@ app.MapGet("/api/devices/{id}/linky", async (string id, DateTimeOffset since, Li
     !Validation.ValidId(id) || since < DateTimeOffset.UtcNow.AddDays(-400) || since > DateTimeOffset.UtcNow
         ? Results.BadRequest("Période invalide.") : Results.Ok(await stats.ReadAsync(id, since, token)));
 app.MapGet("/api/devices/{id}/history", async (string id, int? hours, IDeviceStore s) => !Validation.ValidId(id) || hours is < 1 or > 8760 ? Results.BadRequest("Paramètres invalides.") : !await s.DeviceExistsAsync(id) ? Results.NotFound() : Results.Ok(await s.GetMetricHoursAsync(id, hours ?? 168)));
+app.MapGet("/api/metrics", async (int? hours, IDeviceStore s) =>
+    hours is < 1 or > 8760 ? Results.BadRequest("Paramètres invalides.") : Results.Ok(await s.GetMetricHoursAsync(null, hours ?? 168)));
 app.MapGet("/api/devices/{id}/events", async (string id, int? limit, IDeviceStore s) => !Validation.ValidId(id) || limit is < 1 or > 500 ? Results.BadRequest("Paramètres invalides.") : !await s.DeviceExistsAsync(id) ? Results.NotFound() : Results.Ok(await s.GetMetricEventsAsync(id, limit ?? 100)));
 app.MapPost("/api/pair", async (PairRequest r, ICommandPublisher z) => { if (r.Seconds is < 1 or > 254) return Results.BadRequest("Durée invalide."); await z.PublishAsync("zigbee2mqtt/bridge/request/permit_join", new { value = true, time = r.Seconds }); return Results.Accepted(); });
 app.MapPost("/api/actions", async (ActionRequest r, CommandService c) => { try { await c.ExecuteAsync(r); return Results.Accepted(); } catch (ArgumentException e) { return Results.BadRequest(e.Message); } catch (InvalidOperationException e) { return Results.Problem(e.Message, statusCode: 503); } });
