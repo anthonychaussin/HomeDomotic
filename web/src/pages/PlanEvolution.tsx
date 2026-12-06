@@ -138,12 +138,24 @@ export function PlanEvolution({
     return { from: fetchFrom, to: windowBounds.to };
   }, [windowBounds]);
 
+  // Seul usage légitime du power en Évolution : état actif du chauffage d’appoint (>25 W).
+  const heaterDeviceIds = useMemo(
+    () => devices.filter((d) => /chauffage/i.test(d.name)).map((d) => d.id),
+    [devices]
+  );
+
   const eventsQ = useQuery({
-    queryKey: ["plan-metric-events", fetchBounds.from.toISOString(), fetchBounds.to.toISOString()],
+    queryKey: [
+      "plan-metric-events",
+      fetchBounds.from.toISOString(),
+      fetchBounds.to.toISOString(),
+      heaterDeviceIds.join(","),
+    ],
     queryFn: () => {
       const from = encodeURIComponent(fetchBounds.from.toISOString());
       const to = encodeURIComponent(fetchBounds.to.toISOString());
-      return api<EventsPage>(`metrics/events?from=${from}&to=${to}`);
+      const powerDevices = encodeURIComponent(heaterDeviceIds.join(","));
+      return api<EventsPage>(`metrics/events?from=${from}&to=${to}&powerDevices=${powerDevices}`);
     },
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -349,7 +361,8 @@ export function PlanEvolution({
           ) : counts ? (
             <Muted>
               Période chargée · T {counts.temperature || 0} · HR {counts.humidity || 0} · contacts {counts.contact || 0} ·
-              puissance {counts.power || 0}
+              puissance chauffage {counts.power || 0}
+              {heaterDeviceIds.length ? ` (${heaterDeviceIds.length} prise)` : " (aucune prise)"}
               {!climateOk ? " · lacune T/HR" : ""}
             </Muted>
           ) : null}
