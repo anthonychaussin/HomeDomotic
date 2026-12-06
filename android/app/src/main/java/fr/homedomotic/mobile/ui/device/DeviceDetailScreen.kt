@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import fr.homedomotic.mobile.ConfigDocument
+import fr.homedomotic.mobile.MobileController
 import fr.homedomotic.mobile.MobileState
 import fr.homedomotic.mobile.device.ControlDensity
 import fr.homedomotic.mobile.device.DeviceProfile
@@ -42,7 +43,8 @@ fun DeviceDetailScreen(
     onRename: (String) -> Unit,
     onRemove: () -> Unit,
     onMetrics: () -> Unit,
-    onSaveSchedule: (String?, JSONObject) -> Unit = { _, _ -> }
+    onSaveSchedule: (String?, JSONObject) -> Unit = { _, _ -> },
+    controller: MobileController? = null,
 ) {
     val device = profile.device
     val enabled = state.source != "Hors ligne" && device.availability != "offline"
@@ -126,6 +128,10 @@ fun DeviceDetailScreen(
     }
 
     ProfileControls(profile, ControlDensity.Full, enabled, onSend, onMetrics = onMetrics)
+
+    if (profile is DeviceProfile.Switch && controller != null) {
+        PlugConsumptionChart(plug = device, devices = state.devices, controller = controller)
+    }
 
     val showSchedule = profile is DeviceProfile.Light || profile is DeviceProfile.Switch
     if (showSchedule) {

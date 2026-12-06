@@ -17,6 +17,7 @@ import { normalizeProfile, type ApiDeviceProfile } from "../lib/deviceProfile";
 import { useHomeData } from "../hooks/useHomeData";
 import { PowerScheduleEditor } from "../ui/PowerScheduleEditor";
 import { FacetControls, MeasureList, UnsupportedList } from "../ui/FacetControls";
+import { PlugConsumptionChart } from "../ui/PlugConsumptionChart";
 import { Btn, Input, Muted, PageTitle, Select } from "../ui/primitives";
 import { useQuery } from "@tanstack/react-query";
 
@@ -209,6 +210,7 @@ export function HomePage() {
           </div>
           <DeviceDetail
             device={selected}
+            devices={data.devices}
             assignment={assignmentFor(data.configs, selected.id)}
             assignmentRole={String(assignmentFor(data.configs, selected.id)?.data.role || "")}
             onAction={send}
@@ -293,6 +295,7 @@ function DeviceCard({
 
 function DeviceDetail({
   device,
+  devices,
   assignment,
   assignmentRole,
   onAction,
@@ -300,6 +303,7 @@ function DeviceDetail({
   flash,
 }: {
   device: Device;
+  devices: Device[];
   assignment: ReturnType<typeof assignmentFor>;
   assignmentRole: string;
   onAction: (id: string, property: string, value: unknown) => Promise<void>;
@@ -398,6 +402,10 @@ function DeviceDetail({
           <FacetControls facets={apiProfile.controls.filter((c) => c.write && c.ui !== "schedule")} state={state} onAction={sendFacet} />
         </div>
       ) : null}
+
+      {(typeId === "switch" || assignmentRole === "plug") && (
+        <PlugConsumptionChart device={device} devices={devices} />
+      )}
 
       {typeId === "light" || typeId === "switch" ? (
         <PowerScheduleEditor
