@@ -293,6 +293,7 @@ export function HomePage() {
             onRoleSaved={() => data.refresh()}
             onToggleFavorite={() => toggleFavorite(selected.id)}
             flash={flash}
+            configs={data.configs}
           />
         </dialog>
       ) : null}

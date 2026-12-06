@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, parseState, type ConfigItem } from "../lib/api";
+import { api, parseState, type ConfigItem, type Device } from "../lib/api";
 import { roleLabels } from "../lib/profiles";
 import { useHomeData } from "../hooks/useHomeData";
 import {
@@ -9,6 +9,17 @@ import {
   resolveInteriorDoors,
   serializeInteriorDoors,
 } from "../lib/interiorDoors";
+import {
+  cmToMeters,
+  DEFAULT_GRADIENT_C_PER_M,
+  DEFAULT_REF_HEIGHT_M,
+  heightFor,
+  isOutdoorClimateSensor,
+  metersToCm,
+  parseSensorHeights,
+  sensorHeightsDoc,
+  serializeSensorHeights,
+} from "../lib/sensorHeights";
 import type { InteriorDoorId } from "../lib/thermalDistance";
 import { ThermalPlan } from "./ThermalPlan";
 import { PlanEvolution } from "./PlanEvolution";
@@ -247,6 +258,7 @@ export function PlanPage() {
                 metric={metric}
                 interiorDoors={interiorDoors}
                 onToggleInteriorDoor={toggleInteriorDoor}
+                configs={data.configs}
               />
             ) : (
               <PlanEvolution
@@ -254,6 +266,7 @@ export function PlanPage() {
                 pins={pins}
                 devices={devices}
                 interiorDoors={interiorDoors}
+                configs={data.configs}
               />
             )}
           </Card>
@@ -395,6 +408,13 @@ export function PlanPage() {
                 {!pins.length ? <Muted>Aucun placement</Muted> : null}
               </div>
             </Card>
+            <SensorHeightsEditor
+              configs={data.configs}
+              devices={devices}
+              pins={pins}
+              onChanged={data.refresh}
+              setMsg={setMsg}
+            />
             <Card>
               <h3 className="mt-0">Nouvelle pièce</h3>
               {!draftRoom ? (
@@ -421,6 +441,118 @@ export function PlanPage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function SensorHeightsEditor({
+  configs,
+  devices,
+  pins,
+  onChanged,
+  setMsg,
+}: {
+  configs: ConfigItem[];
+  devices: Device[];
+  pins: { deviceId: string; name: string }[];
+  onChanged: () => void;
+  setMsg: (m: string) => void;
+}) {
+  const settings = parseSensorHeights(configs);
+  const [refCm, setRefCm] = useState(() => String(metersToCm(settings.referenceHeightM)));
+  const [grad, setGrad] = useState(() => String(settings.gradientCPerM));
+  const climatePins = pins.filter((p) => {
+    const d = devices.find((x) => x.id === p.deviceId);
+    if (!d) return false;
+    try {
+      const s = JSON.parse(d.state || "{}");
+      return typeof s.temperature === "number";
+    } catch {
+      return false;
+    }
+  });
+  const [heightsCm, setHeightsCm] = useState<Record<string, string>>(() => {
+    const m: Record<string, string> = {};
+    for (const p of climatePins) m[p.deviceId] = String(metersToCm(heightFor(settings, p.deviceId)));
+    return m;
+  });
+
+  async function save() {
+    const referenceHeightM = cmToMeters(Number(refCm.replace(",", ".")));
+    const gradientCPerM = Number(grad.replace(",", "."));
+    if (!(referenceHeightM > 0 && referenceHeightM <= 5)) {
+      setMsg("Hauteur de référence invalide");
+      return;
+    }
+    if (!(gradientCPerM >= 0 && gradientCPerM <= 10)) {
+      setMsg("Gradient invalide");
+      return;
+    }
+    const heights: Record<string, number> = { ...settings.heights };
+    for (const [id, raw] of Object.entries(heightsCm)) {
+      const cm = Number(raw.replace(",", "."));
+      if (!Number.isFinite(cm) || cm < 0 || cm > 500) {
+        setMsg("Hauteur invalide (0–500 cm)");
+        return;
+      }
+      heights[id] = cmToMeters(cm);
+    }
+    const body = {
+      kind: "sensor_heights",
+      data: serializeSensorHeights({ referenceHeightM, gradientCPerM, heights }),
+    };
+    const doc = sensorHeightsDoc(configs);
+    try {
+      if (doc) await api(`config/${doc.id}`, "PUT", body);
+      else await api("config", "POST", body);
+      setMsg("Hauteurs enregistrées");
+      onChanged();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Erreur");
+    }
+  }
+
+  return (
+    <Card>
+      <h3 className="mt-0">Hauteur des capteurs</h3>
+      <Muted>
+        Corrige température et humidité selon la hauteur (réf. {metersToCm(DEFAULT_REF_HEIGHT_M)}&nbsp;cm, défaut{" "}
+        {DEFAULT_GRADIENT_C_PER_M}&nbsp;°C/m). Extérieur non corrigé.
+      </Muted>
+      <div className="grid gap-2 sm:grid-cols-2 mt-3">
+        <Field label="Hauteur de référence (cm)">
+          <Input type="number" min={1} max={500} value={refCm} onChange={(e) => setRefCm(e.target.value)} />
+        </Field>
+        <Field label="Écart °C par mètre">
+          <Input type="number" min={0} max={10} step={0.1} value={grad} onChange={(e) => setGrad(e.target.value)} />
+        </Field>
+      </div>
+      <div className="grid gap-2 mt-3">
+        {climatePins.map((p, i) => {
+          const outdoor = isOutdoorClimateSensor({ name: p.name });
+          return (
+            <div key={p.deviceId} className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="min-w-[9rem] truncate">
+                {i + 1}. {p.name}
+                {outdoor ? " · ext." : ""}
+              </span>
+              <Input
+                className="w-24"
+                type="number"
+                min={0}
+                max={500}
+                disabled={outdoor}
+                value={heightsCm[p.deviceId] ?? String(metersToCm(DEFAULT_REF_HEIGHT_M))}
+                onChange={(e) => setHeightsCm((prev) => ({ ...prev, [p.deviceId]: e.target.value }))}
+              />
+              <span className="text-[var(--muted)]">cm</span>
+            </div>
+          );
+        })}
+      </div>
+      <Btn className="mt-3" onClick={() => void save()}>
+        Enregistrer les hauteurs
+      </Btn>
+    </Card>
   );
 }
 

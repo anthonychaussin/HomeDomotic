@@ -152,6 +152,25 @@ public static class ConfigValidator
                     }
                 }
                 break;
+            case "sensor_heights":
+                if (!data.TryGetProperty("referenceHeightM", out var href) || href.ValueKind != JsonValueKind.Number ||
+                    href.GetDouble() is <= 0 or > 5)
+                    throw new ArgumentException("Hauteur de référence invalide.");
+                if (!data.TryGetProperty("gradientCPerM", out var grad) || grad.ValueKind != JsonValueKind.Number ||
+                    grad.GetDouble() is < 0 or > 10)
+                    throw new ArgumentException("Gradient vertical invalide.");
+                if (!data.TryGetProperty("heights", out var heights) || heights.ValueKind != JsonValueKind.Object)
+                    throw new ArgumentException("Hauteurs de capteurs manquantes.");
+                var count = 0;
+                foreach (var prop in heights.EnumerateObject())
+                {
+                    if (++count > 200) throw new ArgumentException("Trop de hauteurs de capteurs.");
+                    if (string.IsNullOrWhiteSpace(prop.Name) || prop.Name.Length > 100)
+                        throw new ArgumentException("Identifiant de capteur invalide.");
+                    if (prop.Value.ValueKind != JsonValueKind.Number || prop.Value.GetDouble() is < 0 or > 5)
+                        throw new ArgumentException("Hauteur de capteur invalide.");
+                }
+                break;
             default: throw new ArgumentException("Type de configuration inconnu.");
         }
     }
