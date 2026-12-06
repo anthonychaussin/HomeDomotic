@@ -7,7 +7,7 @@ public static class PresenceVacateHealth
 {
     public const int MuteHours = 12;
 
-    public sealed record Issue(string Code, string RoomId, string RoomName, string Detail);
+    public sealed record Issue(string Code, string RoomId, string RoomName, string Detail, string Severity = "warn");
 
     public static IReadOnlyList<Issue> Analyze(
         IReadOnlyList<(Guid Id, string Name)> rooms,
@@ -95,9 +95,10 @@ public static class PresenceVacateHealth
 
             if (nonPresenceSensors.Count > 0)
             {
-                // Info douce : plus bloquant depuis le correctif RoomIsClearForAsync, mais à réaffecter.
+                // Info : plus bloquant depuis RoomIsClearForAsync, mais mieux en role≠sensor.
                 issues.Add(new("non_presence_sensor_role", rid, room.Name,
-                    $"En role=sensor sans présence : {string.Join(", ", nonPresenceSensors)} (ignorés pour l’extinction)."));
+                    $"En role=sensor sans présence : {string.Join(", ", nonPresenceSensors)} (ignorés pour l’extinction).",
+                    "info"));
             }
         }
         return issues;

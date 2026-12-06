@@ -267,7 +267,7 @@ function HealthPage() {
     offlineCount: number;
     offline: { id: string; name: string; updatedAt: string }[];
     presenceIssueCount?: number;
-    presenceIssues?: { code: string; roomId: string; roomName: string; detail: string }[];
+    presenceIssues?: { code: string; roomId: string; roomName: string; detail: string; severity?: string }[];
   } | null>(null);
   useEffect(() => {
     api<typeof health>("health/devices").then(setHealth);
@@ -298,16 +298,18 @@ function HealthPage() {
             : "Lecture…"}
         </Muted>
         <div className="grid gap-2 mt-3">
-          {(health?.presenceIssues || []).map((i, idx) => (
-            <div key={`${i.roomId}-${i.code}-${idx}`} className="text-sm">
-              <strong>{i.roomName}</strong>
-              <Muted>
-                {i.code} — {i.detail}
-              </Muted>
-            </div>
-          ))}
+          {(health?.presenceIssues || [])
+            .filter((i) => i.severity !== "info")
+            .map((i, idx) => (
+              <div key={`${i.roomId}-${i.code}-${idx}`} className="text-sm">
+                <strong>{i.roomName}</strong>
+                <Muted>
+                  {i.code} — {i.detail}
+                </Muted>
+              </div>
+            ))}
           {health && !(health.presenceIssueCount ?? 0) ? (
-            <Muted>Aucune anomalie d’extinction présence détectée</Muted>
+            <Muted>Aucune anomalie bloquante d’extinction présence</Muted>
           ) : null}
         </div>
       </Card>

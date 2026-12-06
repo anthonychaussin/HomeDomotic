@@ -212,15 +212,16 @@ app.MapGet("/api/health/devices", async (IDeviceStore store, IConfigStore config
     var autos = await configs.ListAsync("automation");
     var vacateIds = PresenceVacateHealth.VacateSensorIdsFromAutomations(autos.Select(a => a.Data));
     var byId = devices.ToDictionary(d => d.Id, StringComparer.Ordinal);
-    var presenceIssues = PresenceVacateHealth.Analyze(rooms, assignments, byId, vacateIds, DateTimeOffset.UtcNow)
-        .Select(i => new { code = i.Code, roomId = i.RoomId, roomName = i.RoomName, detail = i.Detail })
+    var allPresence = PresenceVacateHealth.Analyze(rooms, assignments, byId, vacateIds, DateTimeOffset.UtcNow);
+    var presenceIssues = allPresence
+        .Select(i => new { code = i.Code, roomId = i.RoomId, roomName = i.RoomName, detail = i.Detail, severity = i.Severity })
         .ToList();
     return Results.Ok(new
     {
         total = devices.Count,
         offlineCount = offline.Count,
         offline,
-        presenceIssueCount = presenceIssues.Count,
+        presenceIssueCount = allPresence.Count(i => i.Severity != "info"),
         presenceIssues
     });
 });
