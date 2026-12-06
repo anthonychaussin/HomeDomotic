@@ -106,41 +106,58 @@ export function PlanPage() {
   return (
     <div>
       <PageTitle title="Maison" />
-      <Muted>{msg || "Carte thermique des pièces · basculez pour placer un appareil."}</Muted>
+      <Muted>
+        {msg ||
+          (editPlan
+            ? "Mode édition · placez les appareils sur le plan."
+            : "Carte thermique en direct · ouvrez « Éditer le plan » pour placer un appareil.")}
+      </Muted>
 
       <div className="mt-3 flex flex-wrap gap-2 items-center">
-        <Seg
-          value={mode}
-          onChange={(id) => setMode(id as "live" | "evolution")}
-          options={[
-            { id: "live", label: "Maintenant" },
-            { id: "evolution", label: "Évolution" },
-          ]}
-        />
-        {mode === "live" ? (
-          <Seg
-            value={metric}
-            onChange={(id) => setMetric(id as "temperature" | "humidity")}
-            options={[
-              { id: "temperature", label: "Température" },
-              { id: "humidity", label: "Humidité" },
-            ]}
-          />
+        {!editPlan ? (
+          <>
+            <Seg
+              value={mode}
+              onChange={(id) => setMode(id as "live" | "evolution")}
+              options={[
+                { id: "live", label: "Maintenant" },
+                { id: "evolution", label: "Évolution" },
+              ]}
+            />
+            {mode === "live" ? (
+              <Seg
+                value={metric}
+                onChange={(id) => setMetric(id as "temperature" | "humidity")}
+                options={[
+                  { id: "temperature", label: "Température" },
+                  { id: "humidity", label: "Humidité" },
+                ]}
+              />
+            ) : null}
+          </>
         ) : null}
-        <Btn variant={editPlan ? "primary" : "ghost"} onClick={() => setEditPlan((v) => !v)}>
-          {editPlan ? "Masquer l’édition" : "Éditer le plan"}
+        <Btn
+          variant={editPlan ? "primary" : "ghost"}
+          onClick={() => {
+            setEditPlan((v) => !v);
+            setPlacing(false);
+          }}
+        >
+          {editPlan ? "Retour à la carte" : "Éditer le plan"}
         </Btn>
       </div>
 
-      <div className="mt-4">
-        <Card className="p-3">
-          {mode === "live" ? (
-            <ThermalPlan rooms={roomPolygons} pins={pins} devices={devices} metric={metric} />
-          ) : (
-            <PlanEvolution rooms={roomPolygons} pins={pins} devices={devices} />
-          )}
-        </Card>
-      </div>
+      {!editPlan ? (
+        <div className="mt-4">
+          <Card className="p-3">
+            {mode === "live" ? (
+              <ThermalPlan rooms={roomPolygons} pins={pins} devices={devices} metric={metric} />
+            ) : (
+              <PlanEvolution rooms={roomPolygons} pins={pins} devices={devices} />
+            )}
+          </Card>
+        </div>
+      ) : null}
 
       {editPlan ? (
         <div className="grid gap-4 mt-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.7fr)]">
