@@ -123,10 +123,12 @@ export function PlanEvolution({
   );
   const chronological = assertChronological(timestamps);
 
+  const isOutdoorPin = (p: Pin) => /terrasse|extérieur|exterieur|\bext\b/i.test(p.name);
+
   const indoorDeviceIds = useMemo(() => {
     const ids = new Set<string>();
     for (const p of pins) {
-      if (/terrasse|extérieur|exterieur/i.test(p.name)) continue;
+      if (isOutdoorPin(p)) continue;
       ids.add(p.deviceId);
     }
     return ids;
@@ -135,7 +137,7 @@ export function PlanEvolution({
   const terraceDeviceIds = useMemo(() => {
     const ids = new Set<string>();
     for (const p of pins) {
-      if (/terrasse|extérieur|exterieur/i.test(p.name)) ids.add(p.deviceId);
+      if (isOutdoorPin(p)) ids.add(p.deviceId);
     }
     return ids;
   }, [pins]);
