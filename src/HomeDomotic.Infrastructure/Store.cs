@@ -8,6 +8,7 @@ public sealed class Store(IConfiguration config) : IDeviceStore
     private static readonly HashSet<string> Metrics =
     [
         "temperature", "humidity", "illuminance", "battery", "occupancy", "presence", "tamper", "battery_low",
+        "contact",
         "position", "brightness", "color_temp",
         "power", "energy", "current", "voltage"
     ];
@@ -439,6 +440,37 @@ public sealed class Store(IConfiguration config) : IDeviceStore
         var result = new List<MetricEventRow>();
         if (properties.Count == 0 || from >= to) return result;
         await using var db = new NpgsqlConnection(Cs); await db.OpenAsync();
+        // La puissance inonde metric_events (~600/h) : réserver un budget séparé pour
+        // ne pas écraser contact / présence / température (limite globale 20k).
+        var capped = Math.Clamp(limit, 1, 50000);
+        var wantsPower = properties.Contains("power");
+        var sparse = properties.Where(p => p != "power").ToArray();
+        var sparseLimit = wantsPower ? Math.Max(capped / 2, 5000) : capped;
+        var powerLimit = wantsPower ? Math.Max(capped - sparseLimit, 5000) : 0;
+
+        if (sparse.Length > 0)
+            await AppendMetricEventsAsync(db, result, from, to, sparse, sparseLimit);
+        if (powerLimit > 0)
+            await AppendMetricEventsAsync(db, result, from, to, ["power"], powerLimit);
+
+        result.Sort((a, b) =>
+        {
+            var c = a.RecordedAt.CompareTo(b.RecordedAt);
+            if (c != 0) return c;
+            c = string.CompareOrdinal(a.DeviceId, b.DeviceId);
+            return c != 0 ? c : string.CompareOrdinal(a.Property, b.Property);
+        });
+        return result;
+    }
+
+    private static async Task AppendMetricEventsAsync(
+        NpgsqlConnection db,
+        List<MetricEventRow> result,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        string[] properties,
+        int limit)
+    {
         await using var cmd = new NpgsqlCommand("""
             select device_id, property, value::text, recorded_at
             from metric_events
@@ -449,8 +481,8 @@ public sealed class Store(IConfiguration config) : IDeviceStore
             """, db);
         cmd.Parameters.AddWithValue("from", from);
         cmd.Parameters.AddWithValue("to", to);
-        cmd.Parameters.Add(new NpgsqlParameter("props", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = properties.ToArray() });
-        cmd.Parameters.AddWithValue("limit", Math.Clamp(limit, 1, 50000));
+        cmd.Parameters.Add(new NpgsqlParameter("props", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = properties });
+        cmd.Parameters.AddWithValue("limit", limit);
         await using var r = await cmd.ExecuteReaderAsync();
         while (await r.ReadAsync())
         {
@@ -472,7 +504,6 @@ public sealed class Store(IConfiguration config) : IDeviceStore
             catch { /* valeur non numérique */ }
             result.Add(new(r.GetString(0), r.GetString(1), num, r.GetFieldValue<DateTimeOffset>(3)));
         }
-        return result;
     }
     public async Task PruneHistoryAsync()
     {
