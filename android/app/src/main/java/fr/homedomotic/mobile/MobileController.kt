@@ -574,6 +574,23 @@ class MobileController(context: Context) {
         }
     }
 
+    fun fetchEnergyPlugs(
+        hours: Int,
+        houseKwh: Double,
+        linkyId: String?,
+        onResult: (JSONObject?) -> Unit,
+    ) {
+        worker.execute {
+            try {
+                require(local.reachable()) { "Répartition prises : Wi‑Fi du foyer requis." }
+                val body = local.energyPlugs(hours, houseKwh, linkyId)
+                main.post { onResult(body) }
+            } catch (_: Exception) {
+                main.post { onResult(null) }
+            }
+        }
+    }
+
     fun loadEnergy(deviceId: String, days: Int?, last24h: Boolean, label: String) = task("Chargement énergie…") {
         try {
             require(local.reachable()) { "L’énergie Linky nécessite le Pi sur le Wi-Fi du foyer." }

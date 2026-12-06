@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, parseState, type Device } from "../lib/api";
 import {
@@ -24,9 +25,20 @@ import { useQuery } from "@tanstack/react-query";
 export function HomePage() {
   const data = useHomeData();
   const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const toastTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    const focus = searchParams.get("device");
+    if (focus) {
+      setSelectedId(focus);
+      const next = new URLSearchParams(searchParams);
+      next.delete("device");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const selected = data.devices.find((d) => d.id === selectedId) || null;
 

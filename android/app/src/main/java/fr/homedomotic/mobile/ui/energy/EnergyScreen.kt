@@ -55,7 +55,11 @@ private val paints = listOf(
 )
 
 @Composable
-fun EnergyScreen(state: MobileState, controller: MobileController) {
+fun EnergyScreen(
+    state: MobileState,
+    controller: MobileController,
+    onOpenDevice: (String) -> Unit = {},
+) {
     val meters = state.devices.filter { d ->
         val s = d.stateJson()
         s.has("current_summ_delivered") || s.keys().asSequence().any { it.matches(Regex("current_tier\\d+_summ_delivered")) }
@@ -191,6 +195,20 @@ fun EnergyScreen(state: MobileState, controller: MobileController) {
             }
         }
     }
+
+    val plugHours = when (scale) {
+        "hour" -> 36
+        "day" -> max(cursor.lengthOfMonth() * 24 + 24, 48)
+        else -> 400 * 24
+    }.coerceAtMost(8760)
+    EnergyPlugsSection(
+        controller = controller,
+        hours = plugHours,
+        houseKwh = totalK,
+        houseEuro = totalE,
+        linkyId = meter.id,
+        onOpenDevice = onOpenDevice,
+    )
 }
 
 private data class Bar(val label: String, val mix: Map<Int, Double>, val kwh: Double, val euro: Double)

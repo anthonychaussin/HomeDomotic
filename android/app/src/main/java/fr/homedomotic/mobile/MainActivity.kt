@@ -186,7 +186,11 @@ private fun HomeApp(controller: MobileController, advanced: () -> Unit) {
                             "activity" -> ActivityScreen(state, controller)
                             "health" -> HealthScreen(state, controller)
                             "backup" -> BackupScreen(state, controller)
-                            "energy" -> EnergyScreen(state, controller)
+                            "energy" -> EnergyScreen(state, controller) { id ->
+                                morePage = null
+                                selectedDevice = id
+                                tab = 0
+                            }
                             else -> MetricsScreen(state, controller)
                         }
                     }
