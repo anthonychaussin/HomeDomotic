@@ -84,6 +84,7 @@ export const kindAccents: Record<string, string> = {
 export const roleLabels: Record<string, string> = {
   light: "Ampoule",
   sensor: "Capteur",
+  presence: "Radar de présence",
   plug: "Prise connectée",
   shutter: "Volet électrique",
   thermostat: "Thermostat",
@@ -102,6 +103,7 @@ export const roleLabels: Record<string, string> = {
 export const roleOptions = [
   ["light", "Ampoule"],
   ["sensor", "Capteur"],
+  ["presence", "Radar de présence"],
   ["plug", "Prise connectée"],
   ["shutter", "Volet électrique"],
   ["thermostat", "Thermostat"],

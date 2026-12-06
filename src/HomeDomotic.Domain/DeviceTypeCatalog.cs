@@ -445,6 +445,12 @@ public static class DeviceProfileResolver
             device.Capabilities ?? [],
             exposeTypes: [],
             manualRole: role);
+
+        // Radars : le rôle historique « sensor » ne doit PAS écraser Presence
+        // (sinon les réglages Distance / Sensibilité sortent du catalogue Presence).
+        if (LooksLikePresenceRadar(device, state))
+            return DeviceTypeCatalog.Presence;
+
         if (!string.IsNullOrWhiteSpace(role) && DeviceClassifier.FromManualRole(role) is not null)
             return classified.TypeId;
         if (!string.IsNullOrWhiteSpace(device.DiscoveredTypeId))
@@ -471,6 +477,21 @@ public static class DeviceProfileResolver
         if (IsOnOff(state) && (device.Capabilities is null || device.Capabilities.Count == 0))
             return DeviceTypeCatalog.Unverified;
         return classified.TypeId;
+    }
+
+    /// <summary>
+    /// Radar mmWave / présence avec réglages Z2M (distance, sensibilité, délai…),
+    /// même si l’assignment.role vaut encore « sensor ».
+    /// </summary>
+    private static bool LooksLikePresenceRadar(Device device, JsonElement state)
+    {
+        if (string.Equals(device.DiscoveredTypeId, DeviceTypeCatalog.Presence, StringComparison.Ordinal))
+            return true;
+        if (HasWritablePresenceSettings(device))
+            return true;
+        var hasPresence = Has(state, "occupancy") || Has(state, "presence") ||
+            device.Capabilities?.Any(c => c.Property is "occupancy" or "presence") == true;
+        return hasPresence && HasWritablePresenceSettings(device);
     }
 
     public static ResolvedDeviceProfile Resolve(Device device, string? role = null, bool closureScale = true)

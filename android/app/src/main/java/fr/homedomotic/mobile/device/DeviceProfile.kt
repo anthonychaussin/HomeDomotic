@@ -14,13 +14,14 @@ enum class ControlDensity { Compact, Full }
 /** Rôles d’affectation alignés sur Domain (`ConfigValidator`) et le web. */
 object DeviceRoles {
     val options = listOf(
-        "light", "sensor", "plug", "shutter", "thermostat", "heater",
+        "light", "sensor", "presence", "plug", "shutter", "thermostat", "heater",
         "lock", "fan", "siren", "contact", "water_leak", "smoke", "air_quality",
         "remote", "other"
     )
     fun label(role: String): String = when (role) {
         "light" -> "Ampoule"
         "sensor" -> "Capteur"
+        "presence" -> "Radar de présence"
         "plug" -> "Prise connectée"
         "shutter" -> "Volet électrique"
         "thermostat" -> "Thermostat"

@@ -146,6 +146,7 @@ public static class DeviceClassifier
         "plug" => DeviceTypeCatalog.Switch,
         "shutter" => DeviceTypeCatalog.Cover,
         "sensor" => DeviceTypeCatalog.ClimateSensor,
+        "presence" => DeviceTypeCatalog.Presence,
         "remote" => DeviceTypeCatalog.Remote,
         "thermostat" or "heater" => DeviceTypeCatalog.Thermostat,
         "lock" => DeviceTypeCatalog.Lock,
