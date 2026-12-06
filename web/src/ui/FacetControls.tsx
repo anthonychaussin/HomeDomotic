@@ -75,6 +75,26 @@ function FacetControl({
         </div>
       );
     }
+    // Voyant prise : choix lisibles (indicator_mode / backlight_mode)
+    if (facet.property === "indicator_mode" || facet.property === "backlight_mode") {
+      return (
+        <div>
+          <div className="mb-1 text-sm">{facet.label}</div>
+          <div className="flex flex-col gap-2">
+            {facet.values.map((v) => (
+              <Btn
+                key={v}
+                variant={String(current) === v ? "primary" : "ghost"}
+                disabled={!enabled}
+                onClick={() => onAction(facet.property, v)}
+              >
+                {labelEnum(v)}
+              </Btn>
+            ))}
+          </div>
+        </div>
+      );
+    }
     return (
       <label className="block text-sm">
         {facet.label}
@@ -87,7 +107,7 @@ function FacetControl({
           <option value="">—</option>
           {facet.values.map((v) => (
             <option key={v} value={v}>
-              {v}
+              {labelEnum(v)}
             </option>
           ))}
         </Select>
@@ -212,6 +232,19 @@ function labelEnum(v: string) {
       UNLOCK: "Déverrouiller",
       ON: "Allumer",
       OFF: "Éteindre",
+      // Voyant prise (indicator_mode / backlight_mode)
+      off: "Toujours éteint",
+      on: "Toujours allumé",
+      "off/on": "Éteint quand la prise est allumée",
+      "on/off": "Allumé quand la prise est allumée",
+      none: "Éteint",
+      relay: "Suit la prise",
+      pos: "Suit le bouton",
+      low: "Faible",
+      medium: "Moyen",
+      high: "Fort",
+      normal: "Normal",
+      inverted: "Inversé",
     } as Record<string, string>
   )[v] || v;
 }

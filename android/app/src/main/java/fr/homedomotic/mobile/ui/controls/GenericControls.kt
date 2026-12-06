@@ -17,6 +17,7 @@ import fr.homedomotic.mobile.Device
 import fr.homedomotic.mobile.device.CapabilityView
 import fr.homedomotic.mobile.device.DeviceProfile
 import fr.homedomotic.mobile.device.capabilityLabel
+import fr.homedomotic.mobile.device.capabilityValueLabel
 import fr.homedomotic.mobile.device.formatCapabilityValue
 import fr.homedomotic.mobile.device.stateJson
 import fr.homedomotic.mobile.device.uiRange
@@ -93,7 +94,9 @@ fun GenericCapabilityControl(
                 }
             }
             "enum" -> capability.values.take(12).forEach { value ->
-                OutlinedButton(onClick = { onSend(property, value) }, enabled = enabled) { Text(value) }
+                OutlinedButton(onClick = { onSend(property, value) }, enabled = enabled) {
+                    Text(capabilityValueLabel(property, value))
+                }
             }
             "composite", "color", "unknown" -> if (property == "color") {
                 val presets = listOf("#FFAA66", "#FFE08A", "#FFFFFF", "#7ADBCB", "#6B8CAE", "#E07A7A")

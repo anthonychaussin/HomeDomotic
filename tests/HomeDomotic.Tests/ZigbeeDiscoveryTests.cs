@@ -38,6 +38,26 @@ public sealed class ZigbeeDiscoveryTests
     }
 
     [Fact]
+    public void NousA7ZExposesWritableIndicatorModeAsVoyantSetting()
+    {
+        var entry = ParseAll(LoadFixture()).Single(e => e.FriendlyName == "aquarium-nous");
+        Assert.Equal(DeviceTypeCatalog.Switch, entry.Classification.TypeId);
+        var led = Assert.Single(entry.Capabilities, c => c.Property == "indicator_mode");
+        Assert.True(led.CanWrite);
+        Assert.Equal(["off", "off/on", "on/off", "on"], led.Values);
+        var device = new Device(entry.IeeeAddress, entry.FriendlyName,
+            """{"state":"ON","indicator_mode":"off/on"}""",
+            DateTimeOffset.UtcNow, Capabilities: entry.Capabilities,
+            DiscoveredTypeId: entry.Classification.TypeId);
+        var profile = DeviceProfileResolver.Resolve(device);
+        var voyant = Assert.Single(profile.Settings, s => s.Property == "indicator_mode" && s.Write);
+        Assert.Equal("Voyant", voyant.Label);
+        Assert.Equal("enum", voyant.Ui);
+        Assert.Contains(profile.ScenarioOptions!, o =>
+            o.Slot == "action" && o.Property == "indicator_mode" && o.Label == "Voyant");
+    }
+
+    [Fact]
     public void KnownHouseModelsResolveFromCatalog()
     {
         var all = ParseAll(LoadFixture());

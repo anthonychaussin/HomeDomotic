@@ -24,16 +24,38 @@ fun capabilityLabel(property: String): String = when (property) {
     "motion_detection_sensitivity", "motion_sensitivity" -> "Sensibilité mouvement"
     "static_detection_sensitivity" -> "Sensibilité présence"
     "sensitivity" -> "Sensibilité"
-    "indicator", "led_indicator" -> "Voyant LED"
+    "indicator", "led_indicator", "indicator_mode", "backlight_mode" -> "Voyant"
+    "led_disabled_night" -> "Voyant la nuit"
     "anti_interference" -> "Anti-interférences"
+    "power_on_behavior", "power_outage_memory" -> "Après une coupure"
     else -> property.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
+/** Libellés FR des valeurs enum Z2M (voyant prise, etc.). */
+fun capabilityValueLabel(property: String, value: String): String = when (property) {
+    "indicator_mode", "backlight_mode" -> when (value) {
+        "off", "OFF", "none" -> "Toujours éteint"
+        "on", "ON" -> "Toujours allumé"
+        "off/on" -> "Éteint quand la prise est allumée"
+        "on/off" -> "Allumé quand la prise est allumée"
+        "relay" -> "Suit la prise"
+        "pos" -> "Suit le bouton"
+        "low" -> "Faible"
+        "medium" -> "Moyen"
+        "high" -> "Fort"
+        "normal" -> "Normal"
+        "inverted" -> "Inversé"
+        else -> value
+    }
+    else -> value
 }
 
 private val capabilitySortOrder = listOf(
     "detection_distance", "detection_range", "fading_time",
     "motion_detection_sensitivity", "motion_sensitivity",
     "static_detection_sensitivity", "sensitivity",
-    "indicator", "led_indicator", "anti_interference"
+    "indicator", "led_indicator", "indicator_mode", "backlight_mode",
+    "led_disabled_night", "anti_interference"
 )
 
 fun List<CapabilityView>.sortedForUi(): List<CapabilityView> =

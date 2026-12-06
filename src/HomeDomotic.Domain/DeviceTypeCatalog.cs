@@ -86,7 +86,12 @@ public static class DeviceTypeCatalog
                 Facet("energy", "Énergie", "readonly", Unit: "kWh")
             ],
             Settings: [
-                Facet("power_schedule", "Période d’allumage", "schedule", Write: true)
+                Facet("power_schedule", "Période d’allumage", "schedule", Write: true),
+                // Voyant de la prise (Z2M indicator_mode / led_indicator / backlight_mode) — uniquement si exposé en écriture
+                Facet("indicator_mode", "Voyant", "enum", Write: true,
+                    Values: ["off", "off/on", "on/off", "on"]),
+                Facet("led_indicator", "Voyant", "toggle", Write: true),
+                Facet("backlight_mode", "Voyant", "enum", Write: true)
             ],
             Stats: ["on_time_today", "energy_estimate"],
             Events: ["state_changed"],
@@ -165,7 +170,7 @@ public static class DeviceTypeCatalog
                 Facet("detection_range", "Distance", "range", Unit: "m", Minimum: 0, Maximum: 10, Step: 0.1, Write: true),
                 Facet("motion_detection_sensitivity", "Sensibilité mouvement", "range", Minimum: 0, Maximum: 10, Step: 1, Write: true),
                 Facet("static_detection_sensitivity", "Sensibilité présence", "range", Minimum: 0, Maximum: 10, Step: 1, Write: true),
-                Facet("indicator", "Voyant LED", "toggle", Write: true),
+                Facet("indicator", "Voyant", "toggle", Write: true),
                 Facet("anti_interference", "Anti-interférences", "toggle", Write: true)
             ],
             Stats: [],
@@ -359,8 +364,10 @@ public static class DeviceTypeCatalog
         "detection_distance" or "detection_range" => "Distance",
         "motion_detection_sensitivity" => "Sensibilité mouvement",
         "static_detection_sensitivity" => "Sensibilité présence",
-        "indicator" or "led_indicator" => "Voyant LED",
+        "indicator" or "led_indicator" or "indicator_mode" or "backlight_mode" => "Voyant",
+        "led_disabled_night" => "Voyant la nuit",
         "anti_interference" => "Anti-interférences",
+        "power_on_behavior" or "power_outage_memory" => "Après une coupure",
         "current_summ_delivered" => "Index total",
         "apparent_power" => "Puissance apparente",
         "rms_current" => "Courant",
