@@ -119,6 +119,15 @@ public static class ConfigValidator
                         throw new ArgumentException("Heure de plage invalide (HH:mm).");
                 }
                 break;
+            case "favorites":
+                if (!data.TryGetProperty("deviceIds", out var favIds) || favIds.ValueKind != JsonValueKind.Array || favIds.GetArrayLength() > 200)
+                    throw new ArgumentException("Liste de favoris invalide.");
+                foreach (var id in favIds.EnumerateArray())
+                {
+                    if (id.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(id.GetString()) || id.GetString()!.Length > 100)
+                        throw new ArgumentException("Identifiant de favori invalide.");
+                }
+                break;
             default: throw new ArgumentException("Type de configuration inconnu.");
         }
     }
