@@ -519,6 +519,49 @@ public sealed class DomainTests
     }
 
     [Fact]
+    public void PresenceVacateHealth_flags_room_without_vacate_sensor()
+    {
+        var roomId = Guid.NewGuid();
+        var devices = new Dictionary<string, Device>
+        {
+            ["radar"] = new("radar", "Capteur Salon", """{"occupancy":false}""", DateTimeOffset.UtcNow, "online"),
+            ["light"] = new("light", "Lumière Salon", """{"state":"OFF"}""", DateTimeOffset.UtcNow, "online"),
+            ["th"] = new("th", "TH Salon", """{"temperature":20}""", DateTimeOffset.UtcNow, "online"),
+        };
+        var issues = PresenceVacateHealth.Analyze(
+            [(roomId, "Séjour-cuisine")],
+            [
+                (roomId.ToString(), "light", "light"),
+                (roomId.ToString(), "sensor", "radar"),
+                (roomId.ToString(), "sensor", "th"),
+            ],
+            devices,
+            vacateSensorIds: new HashSet<string>(), // pas dans éteindre si vide
+            DateTimeOffset.UtcNow);
+        Assert.Contains(issues, i => i.Code == "not_in_vacate_automation");
+        Assert.Contains(issues, i => i.Code == "non_presence_sensor_role");
+    }
+
+    [Fact]
+    public void PresenceVacateHealth_vacate_ids_from_automation_json()
+    {
+        var data = JsonSerializer.SerializeToElement(new
+        {
+            name = "Présence – éteindre si vide",
+            enabled = true,
+            triggers = new[]
+            {
+                new { kind = "device.changed", deviceId = "a", property = "presence", value = false },
+                new { kind = "device.changed", deviceId = "b", property = "occupancy", value = false },
+            }
+        });
+        var ids = PresenceVacateHealth.VacateSensorIdsFromAutomations([data]);
+        Assert.Equal(2, ids.Count);
+        Assert.Contains("a", ids);
+        Assert.Contains("b", ids);
+    }
+
+    [Fact]
     public void PresenceFocusActionsParseCleanly()
     {
         var room = Guid.NewGuid();

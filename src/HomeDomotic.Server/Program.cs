@@ -193,14 +193,36 @@ app.MapDelete("/api/config/{id:guid}", async (Guid id, IConfigStore s) => await 
 app.MapPost("/api/simulate", async (SimulationRequest r, AutomationEngine e) => { try { return Results.Ok(await e.SimulateAsync(r)); } catch (ArgumentException ex) { return Results.BadRequest(ex.Message); } });
 app.MapGet("/api/runs", async (IConfigStore s) => Results.Ok(await s.RunsAsync()));
 app.MapGet("/api/decisions", async (int? limit, IConfigStore s) => Results.Ok(await s.DecisionsAsync(limit ?? 80)));
-app.MapGet("/api/health/devices", async (IDeviceStore store) =>
+app.MapGet("/api/health/devices", async (IDeviceStore store, IConfigStore configs) =>
 {
     var devices = await store.GetDevicesAsync();
     var offline = devices.Where(d => d.Availability == "offline")
         .Select(d => new { d.Id, name = d.Name, d.Availability, d.UpdatedAt })
         .OrderBy(d => d.name)
         .ToList();
-    return Results.Ok(new { total = devices.Count, offlineCount = offline.Count, offline });
+    var rooms = (await configs.ListAsync("room"))
+        .Select(c => (c.Id, Name: c.Data.TryGetProperty("name", out var n) ? n.GetString() ?? c.Id.ToString() : c.Id.ToString()))
+        .ToList();
+    var assignments = (await configs.ListAsync("assignment"))
+        .Select(c => (
+            RoomId: c.Data.GetProperty("roomId").GetString() ?? "",
+            Role: c.Data.GetProperty("role").GetString() ?? "",
+            DeviceId: c.Data.GetProperty("deviceId").GetString() ?? ""))
+        .ToList();
+    var autos = await configs.ListAsync("automation");
+    var vacateIds = PresenceVacateHealth.VacateSensorIdsFromAutomations(autos.Select(a => a.Data));
+    var byId = devices.ToDictionary(d => d.Id, StringComparer.Ordinal);
+    var presenceIssues = PresenceVacateHealth.Analyze(rooms, assignments, byId, vacateIds, DateTimeOffset.UtcNow)
+        .Select(i => new { code = i.Code, roomId = i.RoomId, roomName = i.RoomName, detail = i.Detail })
+        .ToList();
+    return Results.Ok(new
+    {
+        total = devices.Count,
+        offlineCount = offline.Count,
+        offline,
+        presenceIssueCount = presenceIssues.Count,
+        presenceIssues
+    });
 });
 app.MapGet("/api/backup/config", async (IConfigStore s) =>
 {
