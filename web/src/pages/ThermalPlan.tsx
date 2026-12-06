@@ -59,6 +59,8 @@ export function ThermalPlan({
   interiorDoors = [],
   onToggleInteriorDoor,
   scaleRange,
+  scaleRangeIndoor,
+  scaleRangeWithTerrace,
 }: {
   metric: "temperature" | "humidity";
   rooms: Room[];
@@ -74,8 +76,12 @@ export function ThermalPlan({
   /** Portes intérieures (ouverte = échange thermique). */
   interiorDoors?: ResolvedInteriorDoor[];
   onToggleInteriorDoor?: (id: string) => void;
-  /** Échelle figée (ex. min/max de la période Évolution). */
+  /** Échelle figée unique (legacy). */
   scaleRange?: { low: number; high: number };
+  /** Échelle période hors terrasse (Évolution). */
+  scaleRangeIndoor?: { low: number; high: number };
+  /** Échelle période avec terrasse (Évolution). */
+  scaleRangeWithTerrace?: { low: number; high: number };
 }) {
   void _hideLegend;
   const source = devicesOverride || devices;
@@ -103,8 +109,12 @@ export function ThermalPlan({
   if (showTerrace && outside) values.push(outside.t);
   const liveLow = values.length ? Math.floor(Math.min(...values)) : 0;
   const liveHigh = Math.max(liveLow + 1, Math.ceil(Math.max(...values, liveLow + 1)));
-  const low = scaleRange ? scaleRange.low : liveLow;
-  const high = scaleRange ? Math.max(scaleRange.high, scaleRange.low + 1) : liveHigh;
+  const periodScale =
+    showTerrace && scaleRangeWithTerrace
+      ? scaleRangeWithTerrace
+      : scaleRangeIndoor || scaleRange || null;
+  const low = periodScale ? periodScale.low : liveLow;
+  const high = periodScale ? Math.max(periodScale.high, periodScale.low + 1) : liveHigh;
   const heat = useMemo(() => {
     if (!indoor.length) return null;
     const canvas = document.createElement("canvas");

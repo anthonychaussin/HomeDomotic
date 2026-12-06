@@ -135,10 +135,10 @@ app.MapGet("/api/metrics/events", async (DateTimeOffset? from, DateTimeOffset? t
     var end = to ?? DateTimeOffset.UtcNow;
     var start = from ?? end.AddHours(-24);
     if (start >= end) return Results.BadRequest("Fenêtre invalide.");
-    if (end - start > TimeSpan.FromHours(24.01)) return Results.BadRequest("Période max. 24 h.");
-    // Garde-fou : pas plus loin que ~26 h en arrière (marge fuseau).
-    if (start < DateTimeOffset.UtcNow.AddHours(-26)) return Results.BadRequest("Fenêtre hors des dernières 24 h.");
-    string[] props = ["temperature", "humidity", "contact", "occupancy", "presence", "state", "position"];
+    // Jusqu’à 36 h pour permettre un lookback (état contact avant la fenêtre affichée ≤ 24 h).
+    if (end - start > TimeSpan.FromHours(36.01)) return Results.BadRequest("Période trop longue.");
+    if (start < DateTimeOffset.UtcNow.AddHours(-40)) return Results.BadRequest("Fenêtre trop ancienne.");
+    string[] props = ["temperature", "humidity", "contact", "occupancy", "presence", "state", "position", "power"];
     return Results.Ok(await s.GetMetricEventsInRangeAsync(start, end, props));
 });
 app.MapGet("/api/energy/plugs", async (int? hours, double? houseKwh, bool? stack, string? linkyId, DateTimeOffset? from, DateTimeOffset? to, IDeviceStore s) =>

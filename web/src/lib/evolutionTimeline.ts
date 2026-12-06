@@ -9,15 +9,30 @@ export type EvolutionEvent = {
 
 export type SeriesPoint = { t: number; v: number };
 
-const LERP_PROPS = new Set(["temperature", "humidity", "position"]);
+const LERP_PROPS = new Set(["temperature", "humidity", "position", "power"]);
 const STEP_PROPS = new Set(["contact", "occupancy", "presence", "state"]);
+
+/** Propriétés pilotées par la timeline — ne jamais reprendre l’état live. */
+export const TIMELINE_PROPS = new Set([
+  "temperature",
+  "humidity",
+  "contact",
+  "occupancy",
+  "presence",
+  "state",
+  "position",
+  "power",
+]);
+
+/** Puissance (W) au-delà de laquelle une prise « chauffage » est considérée active. */
+export const HEATER_POWER_W = 25;
 
 /** Trie croissant par date (défensif si l’API renvoie un autre ordre). */
 export function sortEventsAscending(events: EvolutionEvent[]): EvolutionEvent[] {
   return [...events].sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt));
 }
 
-/** Bornes minute : [from, to), max 1440 pas, ordre croissant. */
+/** Bornes minute : inclusives, max 1440 pas, ordre croissant. */
 export function buildMinuteTimestamps(fromMs: number, toMs: number): number[] {
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs) return [];
   const start = Math.floor(fromMs / 60_000) * 60_000;
@@ -39,11 +54,18 @@ export function seriesMap(events: EvolutionEvent[]): Map<string, SeriesPoint[]> 
   return map;
 }
 
-function valueAt(points: SeriesPoint[], at: number, mode: "lerp" | "step"): number | undefined {
+/**
+ * Valeur à l’instant `at`.
+ * - lerp : interpolation entre points (temp/humidité/puissance)
+ * - step : dernière valeur connue ≤ at ; undefined si aucun événement encore
+ */
+export function valueAt(points: SeriesPoint[], at: number, mode: "lerp" | "step"): number | undefined {
   if (!points.length) return undefined;
-  if (at < points[0].t) return mode === "step" ? undefined : points[0].v;
+  if (at < points[0].t) {
+    // Avant le premier point : pas d’état connu (surtout contacts) — ne pas extrapoler.
+    return undefined;
+  }
   if (at >= points[points.length - 1].t) return points[points.length - 1].v;
-  // dichotomie
   let lo = 0;
   let hi = points.length - 1;
   while (lo + 1 < hi) {
@@ -58,7 +80,19 @@ function valueAt(points: SeriesPoint[], at: number, mode: "lerp" | "step"): numb
   return a.v + (b.v - a.v) * w;
 }
 
-/** Sac de propriétés à l’instant `at` (ms). */
+/** contact Z2M : true/1 = fermée, false/0 = ouverte. */
+export function isContactOpen(numericOrBool: number | boolean | undefined | null): boolean | null {
+  if (typeof numericOrBool === "boolean") return numericOrBool === false;
+  if (numericOrBool == null || !Number.isFinite(Number(numericOrBool))) return null;
+  return Number(numericOrBool) < 0.5;
+}
+
+export function isHeaterActiveByPower(power: unknown, thresholdW = HEATER_POWER_W): boolean {
+  const w = Number(power);
+  return Number.isFinite(w) && w > thresholdW;
+}
+
+/** Sac de propriétés à l’instant `at` (ms) — uniquement depuis la série d’événements. */
 export function bagsAtTime(
   series: Map<string, SeriesPoint[]>,
   at: number
@@ -83,6 +117,21 @@ export function bagsAtTime(
     bags.set(deviceId, bag);
   }
   return bags;
+}
+
+/**
+ * Contact ouvert à `at` ?
+ * Utilise les events (avec lookback éventuel dans la série). null = inconnu.
+ */
+export function contactOpenAt(
+  events: EvolutionEvent[],
+  deviceId: string,
+  atMs: number
+): boolean | null {
+  const points = seriesMap(events).get(`${deviceId}\0contact`);
+  if (!points?.length) return null;
+  const v = valueAt(points, atMs, "step");
+  return isContactOpen(v);
 }
 
 /** Min/max d’une propriété sur la période (échelle figée). */
