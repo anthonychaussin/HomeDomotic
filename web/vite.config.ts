@@ -4,6 +4,9 @@ import { defineConfig } from "vite";
 import { execSync } from "node:child_process";
 
 function buildStamp() {
+  if (process.env.HOMEDOMOTIC_BUILD && process.env.HOMEDOMOTIC_BUILD !== "unknown") {
+    return process.env.HOMEDOMOTIC_BUILD;
+  }
   try {
     return execSync("git rev-parse --short HEAD", { encoding: "utf8" }).trim();
   } catch {
