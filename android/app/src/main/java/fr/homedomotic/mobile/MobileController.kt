@@ -555,6 +555,42 @@ class MobileController(context: Context) {
         update { it.copy(metricDevice = device.id, metricRange = hours, metricHours = rows, message = null) }
     }
 
+    /** Historique puissance prise + Linky (fond), sans toucher à l’écran Mesures. */
+    fun fetchPlugConsumption(
+        plugId: String,
+        linkyId: String?,
+        hours: Int,
+        onResult: (List<MetricHour>, List<MetricHour>) -> Unit,
+    ) {
+        worker.execute {
+            try {
+                val (api, home) = backend()
+                val plug = api.metricHours(home.id, plugId, hours)
+                val house = if (!linkyId.isNullOrBlank()) api.metricHours(home.id, linkyId, hours) else emptyList()
+                main.post { onResult(plug, house) }
+            } catch (_: Exception) {
+                main.post { onResult(emptyList(), emptyList()) }
+            }
+        }
+    }
+
+    fun fetchEnergyPlugs(
+        hours: Int,
+        houseKwh: Double,
+        linkyId: String?,
+        onResult: (JSONObject?) -> Unit,
+    ) {
+        worker.execute {
+            try {
+                require(local.reachable()) { "Répartition prises : Wi‑Fi du foyer requis." }
+                val body = local.energyPlugs(hours, houseKwh, linkyId)
+                main.post { onResult(body) }
+            } catch (_: Exception) {
+                main.post { onResult(null) }
+            }
+        }
+    }
+
     fun loadEnergy(deviceId: String, days: Int?, last24h: Boolean, label: String) = task("Chargement énergie…") {
         try {
             require(local.reachable()) { "L’énergie Linky nécessite le Pi sur le Wi-Fi du foyer." }

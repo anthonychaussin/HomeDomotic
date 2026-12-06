@@ -143,8 +143,15 @@ class LocalApi(private val context: Context) : MobileApi {
         return (0 until rows.length()).map { i -> rows.getJSONObject(i).let {
             MetricHour(it.getString("property"), java.time.Instant.parse(it.getString("bucketStart")),
                 it.optDoubleOrNull("minValue"), it.optDoubleOrNull("maxValue"), it.optDoubleOrNull("lastValue"))
-        } }.filter { it.property in setOf("temperature", "humidity", "illuminance") }
+        } }
     }
+    fun energyPlugs(hours: Int, houseKwh: Double, linkyId: String?): JSONObject {
+        require(hours in 1..8760)
+        val q = StringBuilder("/api/energy/plugs?hours=$hours&houseKwh=$houseKwh&stack=false")
+        if (!linkyId.isNullOrBlank()) q.append("&linkyId=").append(URLEncoder.encode(linkyId, "UTF-8"))
+        return JSONObject(call("GET", q.toString()))
+    }
+
     fun linky(deviceId: String, sinceIso: String): List<LinkyPoint> {
         val id = URLEncoder.encode(deviceId, "UTF-8")
         val since = URLEncoder.encode(sinceIso, "UTF-8")
