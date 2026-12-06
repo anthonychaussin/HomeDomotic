@@ -24,16 +24,52 @@ fun capabilityLabel(property: String): String = when (property) {
     "motion_detection_sensitivity", "motion_sensitivity" -> "Sensibilité mouvement"
     "static_detection_sensitivity" -> "Sensibilité présence"
     "sensitivity" -> "Sensibilité"
-    "indicator", "led_indicator" -> "Voyant LED"
+    "indicator", "led_indicator", "indicator_mode", "backlight_mode",
+    "backlight", "backlight_switch", "backlight_onoff", "switch_backlight",
+    "led_enable", "led_control", "led_state", "light_indicator", "status_led", "led_mode" -> "Voyant"
+    "led_disabled_night" -> "Voyant la nuit"
+    "led_in_dark" -> "Voyant dans le noir"
+    "led_if_on" -> "Voyant quand allumée"
+    "power_outage_indicator" -> "Voyant après coupure"
     "anti_interference" -> "Anti-interférences"
+    "power_on_behavior", "power_outage_memory" -> "Après une coupure"
     else -> property.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
+/** Libellés FR des valeurs enum Z2M (voyant prise, etc.). */
+fun capabilityValueLabel(property: String, value: String): String {
+    val ledProps = setOf(
+        "indicator_mode", "backlight_mode", "led_control", "status_led", "led_mode", "backlight"
+    )
+    if (property !in ledProps) return value
+    return when (value) {
+        "off", "OFF", "none", "disabled", "always_disabled", "led_off", "disable" -> "Toujours éteint"
+        "on", "ON", "enabled", "enable", "led_on" -> "Toujours allumé"
+        "on/off", "switch" -> "Allumé quand la prise est allumée"
+        "off/on" -> "Allumé quand éteinte"
+        "relay" -> "Suit la prise"
+        "pos" -> "Suit le bouton"
+        "low", "micro light" -> "Faible"
+        "medium", "medium light" -> "Moyen"
+        "high", "high light" -> "Fort"
+        "normal", "normal_mode" -> "Normal"
+        "inverted" -> "Inversé"
+        "power" -> "Selon la puissance"
+        "silence" -> "Silence"
+        "status" -> "État"
+        else -> value
+    }
 }
 
 private val capabilitySortOrder = listOf(
     "detection_distance", "detection_range", "fading_time",
     "motion_detection_sensitivity", "motion_sensitivity",
     "static_detection_sensitivity", "sensitivity",
-    "indicator", "led_indicator", "anti_interference"
+    "indicator", "led_indicator", "indicator_mode", "backlight_mode",
+    "backlight", "backlight_switch", "backlight_onoff", "switch_backlight",
+    "led_enable", "led_control", "led_state", "light_indicator", "status_led", "led_mode",
+    "led_disabled_night", "led_in_dark", "led_if_on", "power_outage_indicator",
+    "anti_interference"
 )
 
 fun List<CapabilityView>.sortedForUi(): List<CapabilityView> =

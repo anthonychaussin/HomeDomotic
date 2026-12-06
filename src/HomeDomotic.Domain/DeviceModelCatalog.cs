@@ -51,6 +51,16 @@ public static class DeviceModelCatalog
             SuggestedRole: "plug", Manufacturer: "NOUS",
             AlternateKeys: ["Nous A7Z", "NOUS A7Z"]),
 
+        // Autres familles de prises (voyant LED) — fixtures / compatibilité
+        new("WNP10", DeviceTypeCatalog.Switch, "Legrand WNP10",
+            SuggestedRole: "plug", Manufacturer: "Legrand",
+            AlternateKeys: ["WNRR15", "WNRR20", "067775", "741811"]),
+        new("ZOT60", DeviceTypeCatalog.Switch, "AVATTO ZOT60",
+            SuggestedRole: "plug", Manufacturer: "AVATTO"),
+        new("E22xx", DeviceTypeCatalog.Switch, "IKEA TRADFRI outlet",
+            SuggestedRole: "plug", Manufacturer: "IKEA",
+            AlternateKeys: ["E22x4", "E2204", "E2213"]),
+
         // Capteur climat SONOFF
         new("SNZB-02P", DeviceTypeCatalog.ClimateSensor, "SONOFF SNZB-02P",
             SuggestedRole: "sensor", Manufacturer: "SONOFF",

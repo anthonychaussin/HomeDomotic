@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Btn, Select } from "./primitives";
 import type { ResolvedFacet, UnsupportedControl } from "../lib/deviceProfile";
 import { facetCurrentValue } from "../lib/deviceProfile";
@@ -38,7 +39,20 @@ function FacetControl({
 }) {
   const current = facetCurrentValue(facet, state);
 
-  if (facet.ui === "toggle" || (facet.values && facet.values.length === 2 && facet.ui !== "enum")) {
+  // Range AVANT le heuristique toggle (values.length===2) — sinon Distance / Sensibilité
+  // des radars deviennent des Oui/Non inutilisables.
+  if (facet.ui === "range") {
+    return (
+      <RangeFacet
+        facet={facet}
+        current={current}
+        enabled={enabled}
+        onAction={onAction}
+      />
+    );
+  }
+
+  if (facet.ui === "toggle" || (facet.ui !== "enum" && facet.ui !== "readonly" && facet.ui !== "presence" && facet.values?.length === 2)) {
     const values = facet.values?.length ? facet.values : ["ON", "OFF"];
     const onVal = values[0];
     const offVal = values[1];
@@ -68,7 +82,33 @@ function FacetControl({
           <div className="flex flex-wrap gap-2">
             {facet.values.map((v) => (
               <Btn key={v} variant={String(current) === v ? "primary" : "ghost"} disabled={!enabled} onClick={() => onAction(facet.property, v)}>
-                {labelEnum(v)}
+                {labelEnum(v, facet.property)}
+              </Btn>
+            ))}
+          </div>
+        </div>
+      );
+    }
+    // Voyant prise : choix lisibles (tous les modes LED connus)
+    if (
+      facet.property === "indicator_mode" ||
+      facet.property === "backlight_mode" ||
+      facet.property === "led_control" ||
+      facet.property === "status_led" ||
+      facet.property === "led_mode"
+    ) {
+      return (
+        <div>
+          <div className="mb-1 text-sm">{facet.label}</div>
+          <div className="flex flex-col gap-2">
+            {facet.values.map((v) => (
+              <Btn
+                key={v}
+                variant={String(current) === v ? "primary" : "ghost"}
+                disabled={!enabled}
+                onClick={() => onAction(facet.property, v)}
+              >
+                {labelEnum(v, facet.property)}
               </Btn>
             ))}
           </div>
@@ -87,7 +127,7 @@ function FacetControl({
           <option value="">—</option>
           {facet.values.map((v) => (
             <option key={v} value={v}>
-              {v}
+              {labelEnum(v, facet.property)}
             </option>
           ))}
         </Select>
@@ -126,31 +166,6 @@ function FacetControl({
           />
         </div>
       </div>
-    );
-  }
-
-  if (facet.ui === "range") {
-    const min = facet.minimum ?? 0;
-    const max = facet.maximum ?? 100;
-    const step = facet.step ?? 1;
-    const num = typeof current === "number" ? current : Number(current);
-    const value = Number.isFinite(num) ? num : min;
-    return (
-      <label className="block text-sm">
-        {facet.label}
-        {facet.unit ? ` · ${facet.unit}` : ""} · {Number.isFinite(num) ? num : "—"}
-        <input
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          disabled={!enabled}
-          defaultValue={value}
-          className="w-full accent-[var(--accent)]"
-          onMouseUp={(e) => onAction(facet.property, Number((e.target as HTMLInputElement).value))}
-          onTouchEnd={(e) => onAction(facet.property, Number((e.target as HTMLInputElement).value))}
-        />
-      </label>
     );
   }
 
@@ -196,13 +211,102 @@ export function UnsupportedList({ items }: { items?: UnsupportedControl[] }) {
   );
 }
 
+function RangeFacet({
+  facet,
+  current,
+  enabled,
+  onAction,
+}: {
+  facet: ResolvedFacet;
+  current: unknown;
+  enabled: boolean;
+  onAction: (property: string, value: unknown) => void;
+}) {
+  let min = facet.minimum ?? 0;
+  let max = facet.maximum ?? 100;
+  const step = facet.step ?? 1;
+  // Délai d’absence Z2M peut aller à 28800 s — curseur inutilisable ; plafonner l’UI comme Android.
+  if (facet.property === "fading_time") {
+    max = Math.min(max, Math.max(600, typeof current === "number" ? current : 600));
+  }
+  if (max <= min) max = min + step;
+  const num = typeof current === "number" ? current : Number(current);
+  const initial = Number.isFinite(num) ? Math.min(max, Math.max(min, num)) : min;
+  const [local, setLocal] = useState(initial);
+  useEffect(() => {
+    setLocal(initial);
+  }, [initial, facet.property]);
+  const display = Number.isFinite(local) ? (step < 1 ? Number(local.toFixed(2)) : local) : "—";
+  const commit = (raw: number) => {
+    const snapped = Math.round(raw / step) * step;
+    const clamped = Math.min(max, Math.max(min, snapped));
+    const value = step < 1 ? Number(clamped.toFixed(2)) : Math.round(clamped);
+    setLocal(value);
+    onAction(facet.property, value);
+  };
+  return (
+    <label className="block text-sm">
+      {facet.label}
+      {facet.unit ? ` · ${facet.unit}` : ""} · {display}
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        disabled={!enabled}
+        value={local}
+        className="w-full accent-[var(--accent)]"
+        onChange={(e) => setLocal(Number(e.target.value))}
+        onPointerUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
+        onKeyUp={(e) => {
+          if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")
+            commit(Number((e.target as HTMLInputElement).value));
+        }}
+      />
+    </label>
+  );
+}
+
 function coerceBinary(v: string) {
   if (v === "true") return true;
   if (v === "false") return false;
   return v;
 }
 
-function labelEnum(v: string) {
+function labelEnum(v: string, property?: string) {
+  const isLed =
+    property === "indicator_mode" ||
+    property === "backlight_mode" ||
+    property === "led_control" ||
+    property === "status_led" ||
+    property === "led_mode" ||
+    property === "backlight";
+  if (isLed) {
+    return (
+      {
+        off: "Toujours éteint",
+        OFF: "Toujours éteint",
+        none: "Toujours éteint",
+        on: "Toujours allumé",
+        ON: "Toujours allumé",
+        "on/off": "Allumé quand la prise est allumée",
+        "off/on": "Allumé quand éteinte",
+        relay: "Suit la prise",
+        pos: "Suit le bouton",
+        low: "Faible",
+        medium: "Moyen",
+        high: "Fort",
+        normal: "Normal",
+        inverted: "Inversé",
+        power: "Selon la puissance",
+        silence: "Silence",
+        status: "État",
+        switch: "Allumé quand la prise est allumée",
+        led_on: "Toujours allumé",
+        led_off: "Toujours éteint",
+      } as Record<string, string>
+    )[v] || v;
+  }
   return (
     {
       OPEN: "Ouvrir",
