@@ -68,15 +68,21 @@ function FacetControl({
           <div className="flex flex-wrap gap-2">
             {facet.values.map((v) => (
               <Btn key={v} variant={String(current) === v ? "primary" : "ghost"} disabled={!enabled} onClick={() => onAction(facet.property, v)}>
-                {labelEnum(v)}
+                {labelEnum(v, facet.property)}
               </Btn>
             ))}
           </div>
         </div>
       );
     }
-    // Voyant prise : choix lisibles (indicator_mode / backlight_mode)
-    if (facet.property === "indicator_mode" || facet.property === "backlight_mode") {
+    // Voyant prise : choix lisibles (tous les modes LED connus)
+    if (
+      facet.property === "indicator_mode" ||
+      facet.property === "backlight_mode" ||
+      facet.property === "led_control" ||
+      facet.property === "status_led" ||
+      facet.property === "led_mode"
+    ) {
       return (
         <div>
           <div className="mb-1 text-sm">{facet.label}</div>
@@ -88,7 +94,7 @@ function FacetControl({
                 disabled={!enabled}
                 onClick={() => onAction(facet.property, v)}
               >
-                {labelEnum(v)}
+                {labelEnum(v, facet.property)}
               </Btn>
             ))}
           </div>
@@ -107,7 +113,7 @@ function FacetControl({
           <option value="">—</option>
           {facet.values.map((v) => (
             <option key={v} value={v}>
-              {labelEnum(v)}
+              {labelEnum(v, facet.property)}
             </option>
           ))}
         </Select>
@@ -222,7 +228,40 @@ function coerceBinary(v: string) {
   return v;
 }
 
-function labelEnum(v: string) {
+function labelEnum(v: string, property?: string) {
+  const isLed =
+    property === "indicator_mode" ||
+    property === "backlight_mode" ||
+    property === "led_control" ||
+    property === "status_led" ||
+    property === "led_mode" ||
+    property === "backlight";
+  if (isLed) {
+    return (
+      {
+        off: "Toujours éteint",
+        OFF: "Toujours éteint",
+        none: "Toujours éteint",
+        on: "Toujours allumé",
+        ON: "Toujours allumé",
+        "on/off": "Allumé quand la prise est allumée",
+        "off/on": "Allumé quand éteinte",
+        relay: "Suit la prise",
+        pos: "Suit le bouton",
+        low: "Faible",
+        medium: "Moyen",
+        high: "Fort",
+        normal: "Normal",
+        inverted: "Inversé",
+        power: "Selon la puissance",
+        silence: "Silence",
+        status: "État",
+        switch: "Allumé quand la prise est allumée",
+        led_on: "Toujours allumé",
+        led_off: "Toujours éteint",
+      } as Record<string, string>
+    )[v] || v;
+  }
   return (
     {
       OPEN: "Ouvrir",
@@ -232,19 +271,6 @@ function labelEnum(v: string) {
       UNLOCK: "Déverrouiller",
       ON: "Allumer",
       OFF: "Éteindre",
-      // Voyant prise (indicator_mode / backlight_mode)
-      off: "Toujours éteint",
-      on: "Toujours allumé",
-      "off/on": "Éteint quand la prise est allumée",
-      "on/off": "Allumé quand la prise est allumée",
-      none: "Éteint",
-      relay: "Suit la prise",
-      pos: "Suit le bouton",
-      low: "Faible",
-      medium: "Moyen",
-      high: "Fort",
-      normal: "Normal",
-      inverted: "Inversé",
     } as Record<string, string>
   )[v] || v;
 }

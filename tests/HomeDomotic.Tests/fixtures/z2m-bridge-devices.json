@@ -211,6 +211,73 @@
     }
   },
   {
+    "ieee_address": "0xaabbccddeeff0016",
+    "friendly_name": "prise-legrand",
+    "type": "Router",
+    "model_id": "WNP10",
+    "manufacturer": "Legrand",
+    "definition": {
+      "model": "WNP10",
+      "vendor": "Legrand",
+      "description": "Power socket with night light",
+      "exposes": [
+        {
+          "type": "switch",
+          "features": [
+            { "type": "binary", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF" }
+          ]
+        },
+        { "type": "binary", "property": "led_in_dark", "access": 7, "value_on": "ON", "value_off": "OFF" },
+        { "type": "binary", "property": "led_if_on", "access": 7, "value_on": "ON", "value_off": "OFF" },
+        { "type": "numeric", "property": "power", "access": 1, "unit": "W" }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0017",
+    "friendly_name": "prise-avatto",
+    "type": "Router",
+    "model_id": "ZOT60",
+    "manufacturer": "AVATTO",
+    "definition": {
+      "model": "ZOT60",
+      "vendor": "AVATTO",
+      "description": "Smart plug",
+      "exposes": [
+        {
+          "type": "switch",
+          "features": [
+            { "type": "binary", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF" }
+          ]
+        },
+        { "type": "binary", "property": "backlight_mode", "access": 7, "value_on": "ON", "value_off": "OFF" },
+        { "type": "numeric", "property": "power", "access": 1, "unit": "W" },
+        { "type": "numeric", "property": "energy", "access": 1, "unit": "kWh" }
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xaabbccddeeff0018",
+    "friendly_name": "prise-ikea",
+    "type": "Router",
+    "model_id": "E22xx",
+    "manufacturer": "IKEA",
+    "definition": {
+      "model": "E22xx",
+      "vendor": "IKEA",
+      "description": "TRADFRI control outlet",
+      "exposes": [
+        {
+          "type": "switch",
+          "features": [
+            { "type": "binary", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF" }
+          ]
+        },
+        { "type": "binary", "property": "led_enable", "access": 7, "value_on": "ON", "value_off": "OFF" }
+      ]
+    }
+  },
+  {
     "ieee_address": "0x00158d00000000aa",
     "friendly_name": "Coordinator",
     "type": "Coordinator",
