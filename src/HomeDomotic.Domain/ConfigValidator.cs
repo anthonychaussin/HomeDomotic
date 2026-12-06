@@ -128,6 +128,29 @@ public static class ConfigValidator
                         throw new ArgumentException("Identifiant de favori invalide.");
                 }
                 break;
+            case "interior_doors":
+                if (!data.TryGetProperty("doors", out var doorRows) || doorRows.ValueKind != JsonValueKind.Array || doorRows.GetArrayLength() > 20)
+                    throw new ArgumentException("Liste de portes intérieures invalide.");
+                var knownDoors = new HashSet<string>(StringComparer.Ordinal) { "bath-entry", "entry-living", "living-bed" };
+                foreach (var row in doorRows.EnumerateArray())
+                {
+                    if (row.ValueKind != JsonValueKind.Object) throw new ArgumentException("Porte intérieure invalide.");
+                    var doorId = String(row, "id");
+                    if (!knownDoors.Contains(doorId)) throw new ArgumentException("Identifiant de porte inconnu.");
+                    if (row.TryGetProperty("open", out var openEl) && openEl.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        throw new ArgumentException("État de porte invalide.");
+                    if (row.TryGetProperty("force", out var forceEl) && forceEl.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        throw new ArgumentException("Forçage de porte invalide.");
+                    if (row.TryGetProperty("deviceId", out var doorDev) &&
+                        doorDev.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                    {
+                        if (doorDev.ValueKind != JsonValueKind.String ||
+                            string.IsNullOrWhiteSpace(doorDev.GetString()) ||
+                            doorDev.GetString()!.Length > 100)
+                            throw new ArgumentException("Capteur de porte invalide.");
+                    }
+                }
+                break;
             default: throw new ArgumentException("Type de configuration inconnu.");
         }
     }
