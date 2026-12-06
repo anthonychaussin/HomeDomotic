@@ -51,7 +51,11 @@ export function DeviceDetail({
     queryFn: async () => normalizeProfile((await api(`devices/${encodeURIComponent(device.id)}/profile`)) as Record<string, unknown>),
   });
   const apiProfile: ApiDeviceProfile | undefined = apiProfileQ.data;
-  const state = (apiProfile?.state as Record<string, unknown>) || parseState(device);
+  // Fusion : snapshot profil + état appareil (optimistic) pour que Voyant / commandes se mettent à jour au clic.
+  const state = {
+    ...((apiProfile?.state as Record<string, unknown>) || {}),
+    ...parseState(device),
+  };
   const typeId = apiProfile?.typeId || device.discoveredTypeId || cardProfile.kind;
   const statsQ = useQuery({
     queryKey: ["device-stats", device.id],
@@ -60,11 +64,23 @@ export function DeviceDetail({
   });
   const send = (property: string, value: unknown) => onAction(device.id, property, value);
   // Luminosité : l’API expose 0–100 ; la commande Z2M attend 0–254
-  const sendFacet = (property: string, value: unknown) => {
-    if (property === "brightness" && typeof value === "number" && value <= 100)
-      return send(property, Math.round((Math.max(0, Math.min(100, value)) / 100) * 254));
-    return send(property, value);
+  const sendFacet = async (property: string, value: unknown) => {
+    if (property === "brightness" && typeof value === "number" && value <= 100) {
+      await send(property, Math.round((Math.max(0, Math.min(100, value)) / 100) * 254));
+    } else {
+      await send(property, value);
+    }
+    void apiProfileQ.refetch();
   };
+  const ledSettings = (apiProfile?.settings || []).filter(
+    (s) =>
+      s.write &&
+      s.ui !== "schedule" &&
+      /indicator|led|backlight|voyant/i.test(s.property + " " + s.label)
+  );
+  const otherSettings = (apiProfile?.settings || []).filter(
+    (s) => s.write && s.ui !== "schedule" && !ledSettings.includes(s)
+  );
 
   return (
     <div className="px-5 pb-5">
@@ -151,6 +167,13 @@ export function DeviceDetail({
         </div>
       ) : null}
 
+      {ledSettings.length ? (
+        <div className="mt-4 pt-3 border-t border-[var(--line)]">
+          <h4 className="m-0 mb-3">Voyant</h4>
+          <FacetControls facets={ledSettings} state={state} onAction={sendFacet} />
+        </div>
+      ) : null}
+
       {(typeId === "switch" || assignmentRole === "plug") && (
         <PlugConsumptionChart device={device} devices={devices} />
       )}
@@ -164,14 +187,10 @@ export function DeviceDetail({
         />
       ) : null}
 
-      {apiProfile?.settings?.filter((s) => s.write && s.ui !== "schedule").length ? (
+      {otherSettings.length ? (
         <div className="mt-5 pt-4 border-t border-[var(--line)]">
           <h4 className="m-0 mb-3">Réglages</h4>
-          <FacetControls
-            facets={apiProfile.settings.filter((s) => s.write && s.ui !== "schedule")}
-            state={state}
-            onAction={sendFacet}
-          />
+          <FacetControls facets={otherSettings} state={state} onAction={sendFacet} />
         </div>
       ) : null}
 

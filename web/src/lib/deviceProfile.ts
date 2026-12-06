@@ -78,6 +78,8 @@ export function normalizeProfile(raw: Record<string, unknown>): ApiDeviceProfile
 }
 
 export function facetCurrentValue(facet: ResolvedFacet, state: Record<string, unknown>) {
+  // Préférer l’état live (optimistic / devices) au snapshot figé du profil.
+  if (Object.prototype.hasOwnProperty.call(state, facet.property)) return state[facet.property];
   if (facet.value !== undefined && facet.value !== null) return facet.value;
-  return state[facet.property];
+  return undefined;
 }
