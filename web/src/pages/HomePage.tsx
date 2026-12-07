@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, parseState, type Device } from "../lib/api";
 import {
@@ -14,6 +14,7 @@ import {
   roleOptions,
   type DeviceProfile,
 } from "../lib/profiles";
+import { favoriteIds, favoritesDoc, seedFavoriteIds } from "../lib/favorites";
 import { normalizeProfile, type ApiDeviceProfile } from "../lib/deviceProfile";
 import { useHomeData } from "../hooks/useHomeData";
 import { PowerScheduleEditor } from "../ui/PowerScheduleEditor";
@@ -29,6 +30,7 @@ export function HomePage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const toastTimer = useRef<number | null>(null);
+  const seeding = useRef(false);
 
   useEffect(() => {
     const focus = searchParams.get("device");
@@ -41,6 +43,21 @@ export function HomePage() {
   }, [searchParams, setSearchParams]);
 
   const selected = data.devices.find((d) => d.id === selectedId) || null;
+  const fav = favoriteIds(data.configs);
+  const favDoc = favoritesDoc(data.configs);
+
+  // Premier lancement : préremplir lumières / volets / prises mesurées (pas « tout »).
+  useEffect(() => {
+    if (seeding.current || data.loading || !data.devices.length) return;
+    if (favDoc) return;
+    seeding.current = true;
+    const ids = seedFavoriteIds(data.devices, data.configs);
+    void api("config", "POST", { kind: "favorites", data: { deviceIds: ids } })
+      .then(() => data.refresh())
+      .catch(() => {
+        seeding.current = false;
+      });
+  }, [data.loading, data.devices, data.configs, favDoc, data]);
 
   const roomsMap = useMemo(() => {
     const map = new Map<string, { name: string; devices: Device[]; roomId: string }>();
@@ -49,6 +66,7 @@ export function HomePage() {
     }
     const unassigned: Device[] = [];
     for (const device of data.devices) {
+      if (!fav.has(device.id)) continue;
       const asg = assignmentFor(data.configs, device.id);
       const role = String(asg?.data.role || "");
       if (role === "remote") continue;
@@ -57,7 +75,7 @@ export function HomePage() {
       else unassigned.push(device);
     }
     return { map, unassigned };
-  }, [data.devices, data.rooms, data.configs]);
+  }, [data.devices, data.rooms, data.configs, fav]);
 
   const pinned = useMemo(
     () =>
@@ -124,6 +142,21 @@ export function HomePage() {
     flash(lights.length ? `Commande envoyée à ${lights.length} lumière(s).` : "Aucune lumière dans cette pièce.");
   }
 
+  async function toggleFavorite(deviceId: string) {
+    const next = new Set(fav);
+    if (next.has(deviceId)) next.delete(deviceId);
+    else next.add(deviceId);
+    const body = { kind: "favorites", data: { deviceIds: [...next] } };
+    try {
+      if (favDoc) await api(`config/${favDoc.id}`, "PUT", body);
+      else await api("config", "POST", body);
+      flash(next.has(deviceId) ? "Ajouté aux favoris" : "Retiré des favoris");
+      data.refresh();
+    } catch (e) {
+      flash(e instanceof Error ? e.message : "Favori refusé", true);
+    }
+  }
+
   async function runScenario(id: string, editedAt?: string, name?: string) {
     try {
       const result = await api<{ status?: string }>(`automations/${id}/run`, "POST", {
@@ -148,7 +181,7 @@ export function HomePage() {
     <div>
       <PageTitle title="Accueil">
         <Muted>
-          {data.status?.mqttConnected ? "Maison connectée" : "MQTT hors ligne"}
+          {data.status?.mqttConnected ? "Maison connectée" : "MQTT hors ligne"} · Favoris
           {toast ? ` · ${toast}` : ""}
         </Muted>
       </PageTitle>
@@ -167,34 +200,37 @@ export function HomePage() {
         </section>
       ) : null}
 
-      {[...roomsMap.map.entries()].map(([id, room]) => (
-        <section key={id} className="mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 className="text-xl font-bold m-0">{room.name}</h2>
-            {room.devices.some((d) => resolveProfile(d, String(assignmentFor(data.configs, d.id)?.data.role || "")).kind === "light") ? (
-              <Btn variant="ghost" className="min-h-9 text-sm" onClick={() => setRoomLights(id, "OFF")}>
-                Tout éteindre
-              </Btn>
-            ) : null}
-          </div>
-          <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]">
-            {room.devices.map((d) => {
-              const asg = assignmentFor(data.configs, d.id);
-              const role = String(asg?.data.role || "");
-              const profile = resolveProfile(d, role);
-              return (
-                <DeviceCard
-                  key={d.id}
-                  profile={profile}
-                  onOpen={() => setSelectedId(d.id)}
-                  onSend={send}
-                />
-              );
-            })}
-            {!room.devices.length ? <Muted>Aucun appareil</Muted> : null}
-          </div>
-        </section>
-      ))}
+      {[...roomsMap.map.entries()]
+        .filter(([, room]) => room.devices.length > 0)
+        .map(([id, room]) => (
+          <section key={id} className="mb-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 className="text-xl font-bold m-0">{room.name}</h2>
+              {room.devices.some((d) => resolveProfile(d, String(assignmentFor(data.configs, d.id)?.data.role || "")).kind === "light") ? (
+                <Btn variant="ghost" className="min-h-9 text-sm" onClick={() => setRoomLights(id, "OFF")}>
+                  Tout éteindre
+                </Btn>
+              ) : null}
+            </div>
+            <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]">
+              {room.devices.map((d) => {
+                const asg = assignmentFor(data.configs, d.id);
+                const role = String(asg?.data.role || "");
+                const profile = resolveProfile(d, role);
+                return (
+                  <DeviceCard
+                    key={d.id}
+                    profile={profile}
+                    favorite
+                    onOpen={() => setSelectedId(d.id)}
+                    onSend={send}
+                    onToggleFavorite={() => toggleFavorite(d.id)}
+                  />
+                );
+              })}
+            </div>
+          </section>
+        ))}
 
       {roomsMap.unassigned.length ? (
         <section className="mb-6">
@@ -204,8 +240,42 @@ export function HomePage() {
               const asg = assignmentFor(data.configs, d.id);
               const role = String(asg?.data.role || "");
               const profile = resolveProfile(d, role);
-              return <DeviceCard key={d.id} profile={profile} onOpen={() => setSelectedId(d.id)} onSend={send} />;
+              return (
+                <DeviceCard
+                  key={d.id}
+                  profile={profile}
+                  favorite
+                  onOpen={() => setSelectedId(d.id)}
+                  onSend={send}
+                  onToggleFavorite={() => toggleFavorite(d.id)}
+                />
+              );
             })}
+          </div>
+        </section>
+      ) : null}
+
+      {!fav.size && favDoc ? (
+        <section className="mb-6 p-5 rounded-2xl border border-[var(--line)] bg-gradient-to-br from-[var(--surface)] to-[#2b1b28]">
+          <h2 className="mt-0 mb-2 text-xl">Aucun favori</h2>
+          <Muted>Ajoutez une étoile sur les appareils dans Équipements pour les retrouver ici.</Muted>
+          <div className="flex flex-wrap gap-2 mt-4">
+            <Link to="/equipements">
+              <Btn>Ouvrir Équipements</Btn>
+            </Link>
+            <Btn
+              variant="ghost"
+              onClick={async () => {
+                const ids = seedFavoriteIds(data.devices, data.configs);
+                const body = { kind: "favorites", data: { deviceIds: ids } };
+                if (favDoc) await api(`config/${favDoc.id}`, "PUT", body);
+                else await api("config", "POST", body);
+                flash("Sélection utile ajoutée");
+                data.refresh();
+              }}
+            >
+              Remplir une sélection utile
+            </Btn>
           </div>
         </section>
       ) : null}
@@ -225,8 +295,10 @@ export function HomePage() {
             devices={data.devices}
             assignment={assignmentFor(data.configs, selected.id)}
             assignmentRole={String(assignmentFor(data.configs, selected.id)?.data.role || "")}
+            favorite={fav.has(selected.id)}
             onAction={send}
             onRoleSaved={() => data.refresh()}
+            onToggleFavorite={() => toggleFavorite(selected.id)}
             flash={flash}
           />
         </dialog>
@@ -237,12 +309,16 @@ export function HomePage() {
 
 function DeviceCard({
   profile,
+  favorite,
   onOpen,
   onSend,
+  onToggleFavorite,
 }: {
   profile: DeviceProfile;
+  favorite?: boolean;
   onOpen: () => void;
   onSend: (id: string, property: string, value: unknown) => Promise<void>;
+  onToggleFavorite?: () => void;
 }) {
   const offline = profile.device.availability === "offline";
   const toggle = homeCardToggle(profile);
@@ -277,6 +353,20 @@ function DeviceCard({
       onPointerCancel={clearLong}
     >
       <div className="flex items-center gap-3">
+        {onToggleFavorite ? (
+          <button
+            type="button"
+            className="shrink-0 min-w-9 min-h-9 border-0 bg-transparent text-lg text-[#F2C27A]"
+            aria-label={favorite ? "Retirer des favoris" : "Ajouter aux favoris"}
+            onClick={(e) => {
+              e.stopPropagation();
+              clearLong();
+              onToggleFavorite();
+            }}
+          >
+            {favorite ? "★" : "☆"}
+          </button>
+        ) : null}
         <button
           type="button"
           className="shrink-0 w-12 h-12 rounded-full border-0 grid place-items-center text-xl text-[#10151E]"
@@ -310,16 +400,20 @@ function DeviceDetail({
   devices,
   assignment,
   assignmentRole,
+  favorite,
   onAction,
   onRoleSaved,
+  onToggleFavorite,
   flash,
 }: {
   device: Device;
   devices: Device[];
   assignment: ReturnType<typeof assignmentFor>;
   assignmentRole: string;
+  favorite?: boolean;
   onAction: (id: string, property: string, value: unknown) => Promise<void>;
   onRoleSaved: () => void;
+  onToggleFavorite?: () => void;
   flash: (msg: string, danger?: boolean) => void;
 }) {
   const cardProfile = resolveProfile(device, assignmentRole || null);
@@ -348,7 +442,14 @@ function DeviceDetail({
 
   return (
     <div className="px-5 pb-5">
-      <h3 className="mt-0 mb-1 text-xl">{device.name}</h3>
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="mt-0 mb-1 text-xl">{device.name}</h3>
+        {onToggleFavorite ? (
+          <Btn variant="ghost" className="min-h-10 px-3" onClick={onToggleFavorite}>
+            {favorite ? "★ Favori" : "☆ Favori"}
+          </Btn>
+        ) : null}
+      </div>
       <Muted>
         {assignmentRole
           ? roleLabels[assignmentRole] || assignmentRole

@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import fr.homedomotic.mobile.device.stateJson
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -86,6 +87,46 @@ class MobileController(context: Context) {
         val next = state.favorites.toMutableSet().apply { if (!add(deviceId)) remove(deviceId) }
         preferences.edit().putStringSet(homeId, next).apply()
         update { it.copy(favorites = next) }
+        task("Favoris…") {
+            val previous = cache.list(homeId, "favorites").firstOrNull { !it.deleted }
+            val data = JSONObject().put("deviceIds", JSONArray(next.toList()))
+            cache.saveLocal(homeId, "favorites", data, previous?.id)
+            runCatching { active?.let { cache.sync(it, homeId) } }
+            update { it.copy(config = cache.list(homeId), favorites = next, message = null) }
+        }
+    }
+
+    fun seedFavoritesIfNeeded() {
+        val home = state.home ?: return
+        if (cache.list(home.id, "favorites").any { !it.deleted }) {
+            val doc = cache.list(home.id, "favorites").first { !it.deleted }
+            val ids = doc.data.optJSONArray("deviceIds")
+            val set = buildSet {
+                if (ids != null) for (i in 0 until ids.length()) add(ids.getString(i))
+            }
+            preferences.edit().putStringSet(home.id, set).apply()
+            update { it.copy(favorites = set) }
+            return
+        }
+        task("Favoris…") {
+            val local = favorites(home.id)
+            val devices = state.devices
+            val config = cache.list(home.id)
+            val seeded = if (local.isNotEmpty()) local else devices.filter { d ->
+                val role = config.firstOrNull {
+                    it.kind == "assignment" && !it.deleted && it.data.optString("deviceId") == d.id
+                }?.data?.optString("role").orEmpty()
+                if (role == "remote") return@filter false
+                val s = d.stateJson()
+                role == "light" || role == "shutter" || s.has("brightness") || s.has("position") ||
+                    s.has("power") || s.has("energy")
+            }.map { it.id }.toSet()
+            val data = JSONObject().put("deviceIds", JSONArray(seeded.toList()))
+            cache.saveLocal(home.id, "favorites", data, null)
+            runCatching { active?.let { cache.sync(it, home.id) } }
+            preferences.edit().putStringSet(home.id, seeded).apply()
+            update { it.copy(config = cache.list(home.id), favorites = seeded, message = null) }
+        }
     }
     fun togglePinnedScenario(scenarioId: String) {
         val homeId = state.home?.id ?: return
@@ -120,11 +161,16 @@ class MobileController(context: Context) {
             val devices = api.devices(home.id)
             cache.saveDevices(home.id, devices)
             val config = cache.list(home.id)
+            val favFromConfig = config.firstOrNull { it.kind == "favorites" && !it.deleted }?.data?.optJSONArray("deviceIds")
+            val favSet = if (favFromConfig != null) {
+                buildSet { for (i in 0 until favFromConfig.length()) add(favFromConfig.getString(i)) }
+                    .also { preferences.edit().putStringSet(home.id, it).apply() }
+            } else favorites(home.id)
             val commands = api.recentCommands(home.id)
             val runs = if (api === remote) runCatching { remote.scenarioRuns(home.id) }.getOrDefault(emptyList()) else emptyList()
             update {
                 it.copy(
-                    home = home, devices = devices, favorites = favorites(home.id),
+                    home = home, devices = devices, favorites = favSet,
                     pinnedScenarios = pinned(home.id), config = config, commands = commands,
                     source = if (api === local) "Pi local" else "Supabase", scenarioRuns = runs, message = null
                 )
@@ -570,6 +616,23 @@ class MobileController(context: Context) {
                 main.post { onResult(plug, house) }
             } catch (_: Exception) {
                 main.post { onResult(emptyList(), emptyList()) }
+            }
+        }
+    }
+
+    fun fetchEnergyPlugs(
+        hours: Int,
+        houseKwh: Double,
+        linkyId: String?,
+        onResult: (JSONObject?) -> Unit,
+    ) {
+        worker.execute {
+            try {
+                require(local.reachable()) { "Répartition prises : Wi‑Fi du foyer requis." }
+                val body = local.energyPlugs(hours, houseKwh, linkyId)
+                main.post { onResult(body) }
+            } catch (_: Exception) {
+                main.post { onResult(null) }
             }
         }
     }
