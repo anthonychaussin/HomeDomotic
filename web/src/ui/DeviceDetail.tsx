@@ -14,6 +14,7 @@ import {
   sensorHeightsDoc,
   serializeSensorHeights,
 } from "../lib/sensorHeights";
+import { climateCutoffLabel, ignoresClimate, parseClimatePolicy } from "../lib/climatePolicy";
 import { PowerScheduleEditor } from "./PowerScheduleEditor";
 import { FacetControls, MeasureList, UnsupportedList } from "./FacetControls";
 import { PlugConsumptionChart } from "./PlugConsumptionChart";
@@ -209,6 +210,16 @@ function CorrectedClimateHint({
   configs: ConfigItem[];
   state: Record<string, unknown>;
 }) {
+  const climate = parseClimatePolicy(configs);
+  const cutoff = climateCutoffLabel(climate, device.id);
+  if (cutoff && (ignoresClimate(climate, device.id, "temperature") || ignoresClimate(climate, device.id, "humidity"))) {
+    return (
+      <p className="mt-2 mb-0 text-xs text-[var(--muted)]">
+        Température et humidité de ce capteur ne servent plus à la maison depuis {cutoff}
+        (luminosité / présence inchangées). Les relevés d’avant restent dans l’historique.
+      </p>
+    );
+  }
   if (isOutdoorClimateSensor(device)) return null;
   const settings = parseSensorHeights(configs);
   const rawT = typeof state.temperature === "number" ? Number(state.temperature) : null;

@@ -120,9 +120,13 @@ class LocalApi(private val context: Context) : MobileApi {
     fun deleteDevice(deviceId: String) {
         call("DELETE", "/api/devices/${URLEncoder.encode(deviceId, "UTF-8")}")
     }
-    fun runScenario(scenario: ConfigDocument, requestId: String): String = JSONObject(call("POST",
+    fun runScenario(scenario: ConfigDocument, requestId: String): JSONObject = JSONObject(call("POST",
         "/api/automations/${scenario.id}/run", JSONObject().put("requestId", requestId)
-            .put("expectedEditedAt", scenario.editedAt))).getString("status")
+            .put("expectedEditedAt", scenario.editedAt)))
+    fun liveRun(eventKey: String): JSONObject? = runCatching {
+        JSONObject(call("GET", "/api/runs/live/${java.net.URLEncoder.encode(eventKey, "UTF-8")}"))
+    }.getOrNull()
+    fun liveRuns(): JSONArray = runCatching { JSONArray(call("GET", "/api/runs/live")) }.getOrElse { JSONArray() }
     fun decisions(limit: Int = 40): JSONArray = JSONArray(call("GET", "/api/decisions?limit=$limit"))
     fun runs(limit: Int = 40): JSONArray = JSONArray(call("GET", "/api/runs")).also { /* server returns full list; client slices */ }
     fun healthDevices(): JSONObject = JSONObject(call("GET", "/api/health/devices"))

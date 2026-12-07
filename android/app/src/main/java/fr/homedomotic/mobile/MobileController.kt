@@ -35,6 +35,7 @@ data class MobileState(
     val metricHours: List<MetricHour> = emptyList(),
     val metricRange: Int = 24,
     val scenarioRuns: List<JSONObject> = emptyList(),
+    val liveRun: JSONObject? = null,
     val activityLines: List<String> = emptyList(),
     val healthSummary: String? = null,
     val healthOffline: List<String> = emptyList(),
@@ -315,18 +316,24 @@ class MobileController(context: Context) {
         val (api, home) = backend()
         val requestId = java.util.UUID.randomUUID().toString()
         if (api === local) {
-            val status = local.runScenario(item, requestId)
+            val result = local.runScenario(item, requestId)
+            val status = result.optString("status")
+            val eventKey = result.optString("eventKey").ifBlank {
+                result.optString("runId").ifBlank { "manual:$requestId" }
+            }
             refreshNow()
             update {
                 it.copy(
+                    liveRun = local.liveRun(eventKey),
                     message = when (status) {
-                        "published" -> "Scénario exécuté sur le Pi — états actualisés."
+                        "published", "done" -> "Scénario lancé — suivi des étapes ci-dessous."
                         "aborted" -> "Scénario interrompu : conditions non réunies."
                         "waiting" -> "Scénario en attente d’un événement."
                         else -> "Demande déjà prise en charge."
                     }
                 )
             }
+            pollLiveRun(eventKey)
         } else {
             runCatching { remote.runScenario(home.id, item, requestId) }
                 .onFailure { error ->
@@ -339,6 +346,23 @@ class MobileController(context: Context) {
             update { it.copy(scenarioRuns = remote.scenarioRuns(home.id), message = "Scénario en attente du Pi.") }
         }
     }
+
+    private fun pollLiveRun(eventKey: String) {
+        worker.execute {
+            repeat(90) {
+                Thread.sleep(1000)
+                val progress = runCatching { local.liveRun(eventKey) }.getOrNull()
+                    ?: runCatching { local.liveRuns().optJSONObject(0) }.getOrNull()
+                if (progress != null) {
+                    main.post { update { it.copy(liveRun = progress) } }
+                    val status = progress.optString("status")
+                    if (status in setOf("done", "failed", "aborted")) return@execute
+                }
+            }
+        }
+    }
+
+    fun clearLiveRun() = update { it.copy(liveRun = null) }
 
     fun cancelScenarioRun(id: String) = task("Annulation…") {
         remote.cancelScenarioRun(id)

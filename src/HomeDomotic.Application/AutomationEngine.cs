@@ -3,13 +3,14 @@ using System.Text.Json;
 namespace HomeDomotic.Application;
 
 public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, CommandService commands,
-    IApplicationLog log, IAutomationEventBus events, CurrentRoomService currentRoom)
+    IApplicationLog log, IAutomationEventBus events, CurrentRoomService currentRoom, RunProgressTracker progress)
 {
     private readonly SemaphoreSlim executionGate = new(1);
     private readonly EastWindowProtection eastWindow = new(config, store);
     private readonly HomeReturnService homeReturn = new(config, store);
     private readonly RoomLuxService luxControl = new(config, store, commands);
     private readonly CurrentRoomService currentRoom = currentRoom;
+    private readonly RunProgressTracker progress = progress;
 
     private sealed class EvaluationContext(IDeviceStore store, AutomationEvent? current = null, string? matchedAwaitKind = null)
     {
@@ -73,17 +74,25 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             if (!await config.BeginRunAsync(id, e.Key, e.Payload)) continue;
             try
             {
+                BeginProgress(e.Key, id, rule.Name, rule.Actions);
                 var outcome = await RunActionsAsync(rule.Actions, 0, id, e.Key, e.Key, e, luxPlan, null, token);
-                if (outcome.Status == ActionRunStatus.Waiting) continue;
+                if (outcome.Status == ActionRunStatus.Waiting)
+                {
+                    progress.Finish(e.Key, "waiting");
+                    continue;
+                }
                 if (outcome.Status == ActionRunStatus.Aborted)
                 {
+                    progress.Finish(e.Key, "aborted");
                     await config.FinishRunAsync(id, e.Key, "aborted", outcome.Message ?? "Scénario interrompu.");
                     continue;
                 }
+                progress.Finish(e.Key, "done");
                 await config.FinishRunIfNoRampsAsync(id, e.Key);
             }
             catch (Exception ex)
             {
+                progress.Finish(e.Key, "failed");
                 await config.FinishRunAsync(id, e.Key, "failed", ex.Message);
                 log.RuleFailed(ex, rule.Name);
             }
@@ -102,12 +111,15 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             var action = actions[i];
             if (action.When is not null && !await ConditionsMatchAsync(action.When, e?.At ?? DateTimeOffset.UtcNow, context))
             {
+                progress.MarkSkipped(segmentKey, i, "Condition non réunie");
                 await config.LogDecisionAsync("action.skip", action.Kind, "skipped", "Condition d’action non réunie.",
                     new { automationId, segmentKey, action = action.Kind, matchedAwaitKind });
                 continue;
             }
             if (action.Kind == "wait.event")
             {
+                var timeoutMin = Math.Clamp(action.Minutes ?? 60, 1, 1440);
+                progress.MarkRunning(segmentKey, i, DateTimeOffset.UtcNow.AddMinutes(timeoutMin));
                 await SuspendWaitAsync(automationId, segmentKey, rootEventKey, i + 1, action, e);
                 return new(ActionRunStatus.Waiting);
             }
@@ -117,41 +129,62 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
                 // qui se déclenche pendant le délai Entrée est traité trop tard
                 // (ou après un lights_off_elsewhere qui vient d’éteindre la SDB).
                 var seconds = Math.Clamp(action.Minutes ?? 3, 1, 30);
+                progress.MarkRunning(segmentKey, i, DateTimeOffset.UtcNow.AddSeconds(seconds));
                 executionGate.Release();
                 try { await Task.Delay(TimeSpan.FromSeconds(seconds), token); }
                 finally { await executionGate.WaitAsync(token); }
+                progress.MarkDone(segmentKey, i);
                 continue;
             }
-            if (action.Kind == "return.arm")
+            progress.MarkRunning(segmentKey, i);
+            try
             {
-                if (e is null || !await homeReturn.ArmAsync(action.NetworkDeviceId!, e))
-                    return new(ActionRunStatus.Aborted, "Retour non préparé (arrivée invalide ou déjà traitée).");
+                if (action.Kind == "return.arm")
+                {
+                    if (e is null || !await homeReturn.ArmAsync(action.NetworkDeviceId!, e))
+                    {
+                        progress.MarkFailed(segmentKey, i, "Retour non préparé");
+                        return new(ActionRunStatus.Aborted, "Retour non préparé (arrivée invalide ou déjà traitée).");
+                    }
+                }
+                else if (action.Kind == "return.consume")
+                {
+                    if (e is null || !await homeReturn.ConsumeAsync(action.NetworkDeviceId!, e))
+                    {
+                        progress.MarkFailed(segmentKey, i, "Passage non validé");
+                        return new(ActionRunStatus.Aborted, "Passage non validé (retour inactif ou événement trop ancien).");
+                    }
+                }
+                else if (action.Kind == "return.finish")
+                {
+                    if (e is null || !await homeReturn.FinishAsync(action.NetworkDeviceId!, e))
+                    {
+                        progress.MarkFailed(segmentKey, i, "Retour non terminé");
+                        return new(ActionRunStatus.Aborted, "Retour non terminé (PC ou conditions non réunies).");
+                    }
+                }
+                else if (action.Kind == "return.cancel")
+                {
+                    await homeReturn.CancelAsync(action.NetworkDeviceId!);
+                    await ClearWaitsForNetworkAsync(action.NetworkDeviceId!);
+                    progress.MarkDone(segmentKey, i, "Parcours annulé");
+                    return new(ActionRunStatus.Aborted, "Parcours retour annulé.");
+                }
+                else if (action.Kind == "home.end_return")
+                {
+                    // Clore le parcours retour sans interrompre le scénario (ex. Bonne nuit : extinction ensuite).
+                    await homeReturn.CancelAsync(action.NetworkDeviceId!);
+                    await ClearWaitsForNetworkAsync(action.NetworkDeviceId!);
+                }
+                else if (action.Kind == "room.regulate_lux") await luxControl.ApplyAsync(luxPlan!);
+                else await ExecuteActionAsync(action, automationId, segmentKey, e, token);
+                progress.MarkDone(segmentKey, i);
             }
-            else if (action.Kind == "return.consume")
+            catch (Exception ex)
             {
-                if (e is null || !await homeReturn.ConsumeAsync(action.NetworkDeviceId!, e))
-                    return new(ActionRunStatus.Aborted, "Passage non validé (retour inactif ou événement trop ancien).");
+                progress.MarkFailed(segmentKey, i, ex.Message);
+                throw;
             }
-            else if (action.Kind == "return.finish")
-            {
-                if (e is null || !await homeReturn.FinishAsync(action.NetworkDeviceId!, e))
-                    return new(ActionRunStatus.Aborted, "Retour non terminé (PC ou conditions non réunies).");
-            }
-            else if (action.Kind == "return.cancel")
-            {
-                await homeReturn.CancelAsync(action.NetworkDeviceId!);
-                await ClearWaitsForNetworkAsync(action.NetworkDeviceId!);
-                // Branche annuler : stoppe la suite (les actions suivantes ne doivent pas s’exécuter).
-                return new(ActionRunStatus.Aborted, "Parcours retour annulé.");
-            }
-            else if (action.Kind == "home.end_return")
-            {
-                // Clore le parcours retour sans interrompre le scénario (ex. Bonne nuit : extinction ensuite).
-                await homeReturn.CancelAsync(action.NetworkDeviceId!);
-                await ClearWaitsForNetworkAsync(action.NetworkDeviceId!);
-            }
-            else if (action.Kind == "room.regulate_lux") await luxControl.ApplyAsync(luxPlan!);
-            else await ExecuteActionAsync(action, automationId, segmentKey, e, token);
         }
         return new(ActionRunStatus.Completed);
     }
@@ -304,19 +337,30 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         if (!await config.BeginRunAsync(automationId, resumeKey, e.Payload)) return;
         try
         {
-            var outcome = await RunActionsAsync(rule.Actions, nextIndex, automationId, resumeKey, rootEventKey, e, null, matchedAwaitKind, token);
-            if (outcome.Status == ActionRunStatus.Waiting) return;
+            // Reprend l’affichage d’étapes sur la clé racine si possible.
+            if (progress.Get(rootEventKey) is null)
+                BeginProgress(rootEventKey, automationId, rule.Name, rule.Actions);
+            if (nextIndex > 0) progress.MarkDone(rootEventKey, nextIndex - 1, "Attente terminée");
+            var outcome = await RunActionsAsync(rule.Actions, nextIndex, automationId, rootEventKey, rootEventKey, e, null, matchedAwaitKind, token);
+            if (outcome.Status == ActionRunStatus.Waiting)
+            {
+                progress.Finish(rootEventKey, "waiting");
+                return;
+            }
             if (outcome.Status == ActionRunStatus.Aborted)
             {
+                progress.Finish(rootEventKey, "aborted");
                 await config.FinishRunAsync(automationId, resumeKey, "aborted", outcome.Message ?? "Suite interrompue.");
                 await config.FinishRunAsync(automationId, rootEventKey, "aborted", outcome.Message ?? "Suite interrompue.");
                 return;
             }
+            progress.Finish(rootEventKey, "done");
             await config.FinishRunIfNoRampsAsync(automationId, resumeKey);
             await config.FinishRunAsync(automationId, rootEventKey, "done", "Suite après attente.");
         }
         catch (Exception ex)
         {
+            progress.Finish(rootEventKey, "failed");
             await config.FinishRunAsync(automationId, resumeKey, "failed", ex.Message);
             await config.FinishRunAsync(automationId, rootEventKey, "failed", ex.Message);
             log.RuleFailed(ex, rule.Name);
@@ -347,22 +391,34 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         if (!await config.BeginRunAsync(scenarioId, eventKey, details)) return "already_started";
         try
         {
+            BeginProgress(eventKey, scenarioId, rule.Name, rule.Actions);
             var outcome = await RunActionsAsync(rule.Actions, 0, scenarioId, eventKey, eventKey, null, null, null, token);
-            if (outcome.Status == ActionRunStatus.Waiting) return "waiting";
+            if (outcome.Status == ActionRunStatus.Waiting)
+            {
+                progress.Finish(eventKey, "waiting");
+                return "waiting";
+            }
             if (outcome.Status == ActionRunStatus.Aborted)
             {
+                progress.Finish(eventKey, "aborted");
                 await config.FinishRunAsync(scenarioId, eventKey, "aborted", outcome.Message ?? "Scénario interrompu.");
                 return "aborted";
             }
+            progress.Finish(eventKey, "done");
             await config.FinishRunIfNoRampsAsync(scenarioId, eventKey);
             return "published";
         }
         catch (Exception ex)
         {
+            progress.Finish(eventKey, "failed");
             await config.FinishRunAsync(scenarioId, eventKey, "failed", ex.Message);
             throw;
         }
     }
+
+    private void BeginProgress(string eventKey, Guid automationId, string name, IReadOnlyList<AutomationAction> actions) =>
+        progress.Start(eventKey, automationId, name,
+            actions.Select(a => (a.Kind, RunProgressTracker.LabelFor(a.Kind))).ToList());
 
     private async Task<bool> DepartureStillCurrentAsync(AutomationEvent e)
     {
@@ -543,6 +599,9 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
     {
         if (p.Kind == "device.value")
         {
+            if ((p.Property is "temperature" or "humidity") &&
+                await ClimateIgnoresAsync(p.DeviceId!, p.Property!, at))
+                return false;
             var device = (await context.DevicesAsync()).FirstOrDefault(d => d.Id == p.DeviceId);
             if (device is null) return false; using var doc = JsonDocument.Parse(device.State);
             if (!doc.RootElement.TryGetProperty(p.Property!, out var value)) return false;
@@ -1062,25 +1121,7 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         return fade is not null && Time(fade.Value, "until", out var until) && until > now;
     }
 
-    private async Task<bool> IsPresenceMutedAsync(string roomId, DateTimeOffset now)
-    {
-        var mute = await config.GetFactAsync("presence-mute:" + roomId);
-        return mute is not null && Time(mute.Value, "until", out var until) && until > now;
-    }
-
-    private async Task MutePresenceForLightRoomAsync(string lightId, DateTimeOffset until)
-    {
-        var asg = (await config.ListAsync("assignment")).FirstOrDefault(a =>
-            a.Data.GetProperty("role").ValueEquals("light") &&
-            a.Data.GetProperty("deviceId").ValueEquals(lightId));
-        if (asg is null) return;
-        var roomId = asg.Data.GetProperty("roomId").GetString()!;
-        await config.SetFactAsync("presence-mute:" + roomId,
-            JsonSerializer.SerializeToElement(new { until, lightId, at = DateTimeOffset.UtcNow }));
-        await config.LogDecisionAsync("presence.mute", roomId, "on",
-            "Allumage présence (room.lights) coupé jusqu’à la fin du fade.", new { lightId, until });
-    }
-
+    /// <summary>Nettoie d’anciens faits « silence présence » résiduels (remplacés par le mode nuit).</summary>
     private async Task ClearPresenceMuteForLightAsync(string lightId)
     {
         var asg = (await config.ListAsync("assignment")).FirstOrDefault(a =>
@@ -1090,7 +1131,14 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         var roomId = asg.Data.GetProperty("roomId").GetString()!;
         await config.DeleteFactAsync("presence-mute:" + roomId);
         await config.LogDecisionAsync("presence.mute", roomId, "off",
-            "Silence présence levé (réveil / lever de soleil).", new { lightId });
+            "Ancien silence présence nettoyé (mode nuit / réveil).", new { lightId });
+    }
+
+    private async Task<bool> ClimateIgnoresAsync(string deviceId, string property, DateTimeOffset at)
+    {
+        var item = (await config.ListAsync(ClimatePolicy.ConfigKind)).FirstOrDefault();
+        if (item is null) return false;
+        return ClimatePolicy.Ignores(ClimatePolicy.Parse(item.Data), deviceId, property, at);
     }
 
     private async Task<string?> FindRoomIdByNameAsync(string name)
@@ -1223,7 +1271,9 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             if (!d.GetProperty("role").ValueEquals("light") ||
                 !d.GetProperty("roomId").ValueEquals(entranceRoomId)) continue;
             var lightId = d.GetProperty("deviceId").GetString()!;
-            if (await IsFadeOffActiveAsync(lightId, now) || await IsPresenceMutedAsync(entranceRoomId, now)) continue;
+            if (await IsFadeOffActiveAsync(lightId, now)) continue;
+            var snap = await currentRoom.GetSnapshotAsync();
+            if (snap.NightHold || snap.Away) continue;
             await commands.ExecuteAsync(new(lightId, "state", JsonSerializer.SerializeToElement("ON")), "automation");
         }
         await config.LogDecisionAsync("arrival.welcome", entranceRoomId, "on",
@@ -1265,9 +1315,8 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
                 var minutes = action.Minutes!.Value;
                 var until = now.AddMinutes(minutes);
                 await commands.FadeOffAsync(light, minutes);
+                // Suivi de la rampe d’extinction (pas un silence présence — le mode nuit suffit).
                 await config.SetFactAsync("fade-off:" + light, JsonSerializer.SerializeToElement(new { start = now, until }));
-                // Coupe seulement les allumages présence room.lights pendant le fade — pas Matin / light.wake / device.set.
-                await MutePresenceForLightRoomAsync(light, until);
             }
             var chambreId = await FindRoomIdByNameAsync("Chambre");
             if (chambreId is not null) await currentRoom.BeginNightHoldAsync(chambreId, now);
@@ -1342,16 +1391,10 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
                 if (snap.NightHold || snap.Away)
                 {
                     await config.LogDecisionAsync("room.lights", room, "skip",
-                        snap.Away ? "Absent — pas d’allumage présence." : "Bonne nuit — pas d’allumage présence.",
+                        snap.Away ? "Absent — pas d’allumage présence." : "Mode nuit — présence suspendue.",
                         new { room });
                     return;
                 }
-            }
-            if (state == "ON" && room is not null && await IsPresenceMutedAsync(room, now))
-            {
-                await config.LogDecisionAsync("room.lights", room, "skip",
-                    "Silence présence encore actif (Bonne nuit).", new { room });
-                return;
             }
             var litAny = false;
             foreach (var item in await config.ListAsync("assignment"))
@@ -1376,8 +1419,8 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         }
         if (action.Kind == "light.wake")
         {
-            // Lever de soleil / réveil : annule silence présence et fade-off résiduels sur cette lampe.
-            await ClearPresenceMuteForLightAsync(deviceId!);
+            // Matin / lever de soleil : fin du mode nuit + reprise de la présence.
+            await ClearPresenceMuteForLightAsync(deviceId!); // nettoie d’anciens silences résiduels
             await config.DeleteFactAsync("fade-off:" + deviceId!);
             await currentRoom.EndNightHoldAsync(DateTimeOffset.UtcNow);
             await config.StartRampAsync(deviceId!, action.From!.Value, action.To!.Value,

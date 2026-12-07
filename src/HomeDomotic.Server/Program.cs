@@ -29,6 +29,7 @@ builder.Services.AddSingleton<DeviceProfileService>();
 builder.Services.AddSingleton<IAutomationEventBus, AutomationEventBus>();
 builder.Services.AddSingleton<IApplicationLog, ApplicationLog>();
 builder.Services.AddSingleton<CurrentRoomService>();
+builder.Services.AddSingleton<RunProgressTracker>();
 builder.Services.AddSingleton<AutomationEngine>();
 builder.Services.AddSingleton<LightingLearningService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ZigbeeGateway>());
@@ -266,8 +267,19 @@ app.MapPost("/api/backup/config", async (JsonElement body, IConfigStore s) =>
 });
 app.MapPost("/api/automations/{id:guid}/run", async (Guid id, ManualRunRequest request, AutomationEngine engine, CancellationToken token) =>
 {
-    try { return Results.Ok(new { status = await engine.RunManualAsync(id, request.RequestId, request.ExpectedEditedAt, token) }); }
+    try
+    {
+        var eventKey = "manual:" + request.RequestId;
+        var status = await engine.RunManualAsync(id, request.RequestId, request.ExpectedEditedAt, token);
+        return Results.Ok(new { status, eventKey, runId = eventKey });
+    }
     catch (ArgumentException error) { return Results.BadRequest(error.Message); }
+});
+app.MapGet("/api/runs/live", (RunProgressTracker progress) => Results.Ok(progress.List()));
+app.MapGet("/api/runs/live/{eventKey}", (string eventKey, RunProgressTracker progress) =>
+{
+    var item = progress.Get(Uri.UnescapeDataString(eventKey));
+    return item is null ? Results.NotFound() : Results.Ok(item);
 });
 app.MapGet("/api/facts/{key}", async (string key, ConfigStore s) => Results.Ok(await s.GetFactAsync(key)));
 app.MapGet("/api/facts", async (IConfigStore s) => Results.Ok(await s.FactsAsync()));

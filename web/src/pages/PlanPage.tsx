@@ -20,6 +20,12 @@ import {
   sensorHeightsDoc,
   serializeSensorHeights,
 } from "../lib/sensorHeights";
+import {
+  climatePolicyDoc,
+  parseClimatePolicy,
+  serializeClimatePolicy,
+  type ClimateExclusion,
+} from "../lib/climatePolicy";
 import type { InteriorDoorId } from "../lib/thermalDistance";
 import { ThermalPlan } from "./ThermalPlan";
 import { PlanEvolution } from "./PlanEvolution";
@@ -415,6 +421,13 @@ export function PlanPage() {
               onChanged={data.refresh}
               setMsg={setMsg}
             />
+            <ClimatePolicyEditor
+              configs={data.configs}
+              devices={devices}
+              pins={pins}
+              onChanged={data.refresh}
+              setMsg={setMsg}
+            />
             <Card>
               <h3 className="mt-0">Nouvelle pièce</h3>
               {!draftRoom ? (
@@ -551,6 +564,106 @@ function SensorHeightsEditor({
       </div>
       <Btn className="mt-3" onClick={() => void save()}>
         Enregistrer les hauteurs
+      </Btn>
+    </Card>
+  );
+}
+
+function ClimatePolicyEditor({
+  configs,
+  devices,
+  pins,
+  onChanged,
+  setMsg,
+}: {
+  configs: ConfigItem[];
+  devices: Device[];
+  pins: { deviceId: string; name: string }[];
+  onChanged: () => void;
+  setMsg: (m: string) => void;
+}) {
+  const settings = parseClimatePolicy(configs);
+  const climatePins = pins.filter((p) => {
+    const d = devices.find((x) => x.id === p.deviceId);
+    if (!d) return false;
+    try {
+      const s = JSON.parse(d.state || "{}");
+      return typeof s.temperature === "number" || typeof s.humidity === "number";
+    } catch {
+      return false;
+    }
+  });
+  const [ignored, setIgnored] = useState<Record<string, boolean>>(() => {
+    const m: Record<string, boolean> = {};
+    for (const ex of settings.exclusions) m[ex.deviceId] = true;
+    return m;
+  });
+
+  async function save() {
+    const exclusions: ClimateExclusion[] = [];
+    const nowIso = new Date().toISOString();
+    for (const p of climatePins) {
+      if (!ignored[p.deviceId]) continue;
+      const previous = settings.exclusions.find((e) => e.deviceId === p.deviceId);
+      exclusions.push({
+        deviceId: p.deviceId,
+        properties: ["temperature", "humidity"],
+        since: previous?.since || nowIso,
+        note: previous?.note || `T/HR ignorés pour ${p.name}`,
+      });
+    }
+    const body = { kind: "climate_policy", data: serializeClimatePolicy({ exclusions }) };
+    const doc = climatePolicyDoc(configs);
+    try {
+      if (doc) await api(`config/${doc.id}`, "PUT", body);
+      else await api("config", "POST", body);
+      setMsg("Politique climatique enregistrée");
+      onChanged();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Erreur");
+    }
+  }
+
+  return (
+    <Card>
+      <h3 className="mt-0">Température / humidité à ignorer</h3>
+      <Muted>
+        Décochez pour réutiliser un capteur. L’historique avant la date de bascule reste affiché en Évolution ;
+        après, seule la luminosité / présence compte pour ce capteur.
+      </Muted>
+      <div className="grid gap-2 mt-3">
+        {climatePins.map((p) => {
+          const ex = settings.exclusions.find((e) => e.deviceId === p.deviceId);
+          const sinceLabel = ex
+            ? new Date(ex.since).toLocaleString("fr-FR", {
+                timeZone: "Europe/Berlin",
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })
+            : null;
+          return (
+            <label key={p.deviceId} className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={!!ignored[p.deviceId]}
+                onChange={(e) => setIgnored((prev) => ({ ...prev, [p.deviceId]: e.target.checked }))}
+              />
+              <span>
+                {p.name}
+                {sinceLabel ? (
+                  <span className="block text-[var(--muted)]">Ignoré depuis {sinceLabel} (Europe/Berlin)</span>
+                ) : null}
+              </span>
+            </label>
+          );
+        })}
+        {!climatePins.length ? <Muted>Aucun capteur T/HR placé</Muted> : null}
+      </div>
+      <Btn className="mt-3" onClick={() => void save()}>
+        Enregistrer
       </Btn>
     </Card>
   );

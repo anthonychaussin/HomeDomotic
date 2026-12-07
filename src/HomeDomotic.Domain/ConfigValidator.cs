@@ -171,6 +171,37 @@ public static class ConfigValidator
                         throw new ArgumentException("Hauteur de capteur invalide.");
                 }
                 break;
+            case "climate_policy":
+                if (!data.TryGetProperty("ignoreTemperatureHumidity", out var ignoreMap) ||
+                    ignoreMap.ValueKind != JsonValueKind.Object)
+                    throw new ArgumentException("Politique climatique manquante.");
+                var ignoreCount = 0;
+                foreach (var prop in ignoreMap.EnumerateObject())
+                {
+                    if (++ignoreCount > 100) throw new ArgumentException("Trop d’exclusions climatiques.");
+                    if (string.IsNullOrWhiteSpace(prop.Name) || prop.Name.Length > 100)
+                        throw new ArgumentException("Identifiant de capteur invalide.");
+                    if (prop.Value.ValueKind != JsonValueKind.Object)
+                        throw new ArgumentException("Exclusion climatique invalide.");
+                    if (!prop.Value.TryGetProperty("since", out var since) || since.ValueKind != JsonValueKind.String ||
+                        !DateTimeOffset.TryParse(since.GetString(), out _))
+                        throw new ArgumentException("Date de bascule climatique invalide.");
+                    if (prop.Value.TryGetProperty("properties", out var props))
+                    {
+                        if (props.ValueKind != JsonValueKind.Array || props.GetArrayLength() is < 1 or > 4)
+                            throw new ArgumentException("Propriétés climatiques invalides.");
+                        foreach (var p in props.EnumerateArray())
+                        {
+                            var name = p.GetString();
+                            if (name is not ("temperature" or "humidity"))
+                                throw new ArgumentException("Seules température et humidité peuvent être exclues.");
+                        }
+                    }
+                    if (prop.Value.TryGetProperty("note", out var note) &&
+                        (note.ValueKind != JsonValueKind.String || (note.GetString()?.Length ?? 0) > 200))
+                        throw new ArgumentException("Note d’exclusion trop longue.");
+                }
+                break;
             default: throw new ArgumentException("Type de configuration inconnu.");
         }
     }
