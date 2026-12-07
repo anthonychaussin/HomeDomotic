@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, parseState, type ConfigItem, type Device } from "../lib/api";
 import { Btn, Muted, Seg } from "../ui/primitives";
@@ -21,18 +21,25 @@ import {
   parseSensorHeights,
   type SensorHeightsSettings,
 } from "../lib/sensorHeights";
+import { EVOLUTION_MINUTES_PER_SEC } from "../lib/evolutionHeat";
 import { ThermalPlan, contactLocations } from "./ThermalPlan";
 
 type Room = { id: string; name: string; points: number[][] };
 type Pin = { id: string; deviceId: string; name: string; x: number; y: number; role?: string };
 
+type EventsPage = {
+  events: EvolutionEvent[];
+  truncated: string[];
+  counts: Record<string, number>;
+  complete: boolean;
+};
+
 const SPEEDS = [
-  { id: "1", label: "×1", ms: 1000 },
-  { id: "4", label: "×4", ms: 250 },
-  { id: "16", label: "×16", ms: 62 },
+  { id: "1", label: "×1" },
+  { id: "4", label: "×4" },
+  { id: "16", label: "×16" },
 ];
 
-/** Dernières N heures (boutons simples). */
 const HOUR_PRESETS = [
   { id: "1", label: "1 h", hours: 1 },
   { id: "3", label: "3 h", hours: 3 },
@@ -41,7 +48,6 @@ const HOUR_PRESETS = [
   { id: "24", label: "24 h", hours: 24 },
 ] as const;
 
-/** Lookback pour connaître l’état contact/puissance avant le début affiché. */
 const SEED_MS = 12 * 3_600_000;
 
 function labelExact(ms: number) {
@@ -56,7 +62,6 @@ function labelExact(ms: number) {
   });
 }
 
-/** Applique uniquement le sac timeline — ne reprend pas contact/temp/power live. */
 function applyBags(base: Device[], bags: Map<string, Record<string, number | boolean | string>>): Device[] {
   return base.map((d) => {
     const live = parseState(d);
@@ -128,7 +133,6 @@ export function PlanEvolution({
     return { from: new Date(to.getTime() - hours * 3_600_000), to };
   }, [hoursPreset]);
 
-  // Fetch avec lookback (seed) pour l’état avant le début affiché.
   const fetchBounds = useMemo(() => {
     const fetchFrom = new Date(Math.max(windowBounds.from.getTime() - SEED_MS, Date.now() - 36 * 3_600_000));
     return { from: fetchFrom, to: windowBounds.to };
@@ -139,12 +143,15 @@ export function PlanEvolution({
     queryFn: () => {
       const from = encodeURIComponent(fetchBounds.from.toISOString());
       const to = encodeURIComponent(fetchBounds.to.toISOString());
-      return api<EvolutionEvent[]>(`metrics/events?from=${from}&to=${to}`);
+      return api<EventsPage>(`metrics/events?from=${from}&to=${to}`);
     },
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
-  const events = useMemo(() => sortEventsAscending(eventsQ.data || []), [eventsQ.data]);
-  /** Events dans la fenêtre affichée seulement (échelle, sparseness). */
+  const page = eventsQ.data;
+  const events = useMemo(() => sortEventsAscending(page?.events || []), [page?.events]);
   const windowEvents = useMemo(() => {
     const a = windowBounds.from.getTime();
     const b = windowBounds.to.getTime();
@@ -182,9 +189,9 @@ export function PlanEvolution({
     return ids;
   }, [pins]);
 
+  // Précalcul de tous les sacs minute (une fois par charge).
   const frameBags = useMemo(() => {
     if (!timestamps.length || !chronological) return [] as Map<string, Record<string, number | boolean | string>>[];
-    // Fin de minute : un contact à 10:30:09 doit apparaître sur le cran « 10:30 ».
     return timestamps.map((at) => bagsAtTime(series, at + 59_999));
   }, [timestamps, series, chronological]);
 
@@ -202,31 +209,52 @@ export function PlanEvolution({
     setPlaying(false);
   }, [events.length, timestamps.length, hoursPreset]);
 
+  // Lecture : requestAnimationFrame + delta réel (x1=1 min/s, x4=4, x16=16).
+  const playingRef = useRef(playing);
+  const speedRef = useRef(speed);
+  const indexRef = useRef(index);
+  playingRef.current = playing;
+  speedRef.current = speed;
+  indexRef.current = index;
+
   useEffect(() => {
     if (!playing || timestamps.length < 2) return;
-    const ms = SPEEDS.find((s) => s.id === speed)?.ms || 1000;
-    const id = window.setInterval(() => {
-      setIndex((i) => {
-        if (i >= timestamps.length - 1) {
-          setPlaying(false);
-          return i;
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    const tick = (now: number) => {
+      const dt = Math.min(0.25, (now - last) / 1000);
+      last = now;
+      if (!playingRef.current) return;
+      const rate = EVOLUTION_MINUTES_PER_SEC[speedRef.current] || 1;
+      acc += dt * rate;
+      if (acc >= 1) {
+        const steps = Math.floor(acc);
+        acc -= steps;
+        const next = Math.min(timestamps.length - 1, indexRef.current + steps);
+        // setState seulement si l’index (donc l’image / l’heure) change.
+        if (next !== indexRef.current) {
+          indexRef.current = next;
+          setIndex(next);
         }
-        return i + 1;
-      });
-    }, ms);
-    return () => window.clearInterval(id);
-  }, [playing, speed, timestamps.length]);
+        if (next >= timestamps.length - 1) {
+          setPlaying(false);
+          return;
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, timestamps.length]);
 
-  const at = timestamps[index] || 0;
   const bags = frameBags[index] || new Map();
-  // Correction hauteur appliquée dans ThermalPlan (éviter double correction).
   const override = useMemo(() => applyBags(devices, bags), [devices, bags]);
 
   const openContacts = useMemo(() => {
     return contactLocations.filter((c) => {
       const d = override.find((x) => x.id === c.id);
       const v = d && parseState(d).contact;
-      // Uniquement si l’état timeline est connu (boolean) — pas l’état live.
       return typeof v === "boolean" && v === false;
     });
   }, [override]);
@@ -261,6 +289,15 @@ export function PlanEvolution({
 
   const sparse = windowEvents.length > 0 && windowEvents.length < timestamps.length / 4;
   const scaleLabel = scaleIndoor;
+  const at = timestamps[index] || 0;
+  const incomplete = page && page.complete === false;
+  const counts = page?.counts;
+
+  const climateOk =
+    !!counts &&
+    (counts.temperature || 0) > 0 &&
+    (counts.humidity || 0) > 0 &&
+    (counts.contact || 0) >= 0;
 
   return (
     <section className="grid gap-3">
@@ -282,7 +319,7 @@ export function PlanEvolution({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Btn onClick={() => setPlaying((p) => !p)} disabled={timestamps.length < 2 || !chronological}>
+        <Btn onClick={() => setPlaying((p) => !p)} disabled={timestamps.length < 2 || !chronological || eventsQ.isLoading}>
           {playing ? "Pause" : "Lecture"}
         </Btn>
         <Seg value={speed} onChange={setSpeed} options={SPEEDS.map((s) => ({ id: s.id, label: s.label }))} />
@@ -292,15 +329,30 @@ export function PlanEvolution({
           {heaterOn ? " · Chauffage d’appoint allumé" : ""}
           {openContacts.length ? ` · ${openContacts.length} ouverture(s)` : ""}
           {presencePins.length ? ` · Présence` : ""}
+          {playing ? ` · ${EVOLUTION_MINUTES_PER_SEC[speed] || 1} min/s` : ""}
         </Muted>
       </div>
 
       {eventsQ.isLoading ? (
-        <Muted>Chargement de l’historique…</Muted>
+        <Muted>Chargement de toute la période ({HOUR_PRESETS.find((p) => p.id === hoursPreset)?.label})…</Muted>
+      ) : eventsQ.isError ? (
+        <Muted>Impossible de charger l’historique.</Muted>
       ) : !chronological || timestamps.length < 2 ? (
         <Muted>Fenêtre trop courte pour animer (il faut au moins deux minutes).</Muted>
       ) : (
         <>
+          {incomplete ? (
+            <Muted>
+              Historique tronqué ({(page?.truncated || []).join(", ") || "?"}) — certaines minutes peuvent manquer de
+              puissance.
+            </Muted>
+          ) : counts ? (
+            <Muted>
+              Période chargée · T {counts.temperature || 0} · HR {counts.humidity || 0} · contacts {counts.contact || 0} ·
+              puissance {counts.power || 0}
+              {!climateOk ? " · lacune T/HR" : ""}
+            </Muted>
+          ) : null}
           <input
             type="range"
             min={0}
@@ -325,15 +377,13 @@ export function PlanEvolution({
               Échelle fixe (pièces) · {scaleLabel.low.toLocaleString("fr-FR")}
               {metric === "humidity" ? " %" : " °C"} → {scaleLabel.high.toLocaleString("fr-FR")}
               {metric === "humidity" ? " %" : " °C"}
-              {scaleWithTerrace && scaleWithTerrace.high !== scaleLabel.high
-                ? " · avec terrasse si cochée"
-                : ""}
+              {scaleWithTerrace && scaleWithTerrace.high !== scaleLabel.high ? " · avec terrasse si cochée" : ""}
             </Muted>
           ) : null}
           {sparse ? (
             <Muted>
-              Les capteurs n’envoient pas une mesure chaque minute : les valeurs entre deux points sont estimées en
-              ligne droite. Les ouvertures suivent le dernier événement connu (pas l’état actuel).
+              Les capteurs n’envoient pas une mesure chaque minute : les valeurs entre deux points sont estimées en ligne
+              droite. Les ouvertures suivent le dernier événement connu (pas l’état actuel).
             </Muted>
           ) : null}
           <ThermalPlan
@@ -352,9 +402,8 @@ export function PlanEvolution({
         </>
       )}
       <p className="m-0 text-xs text-[var(--muted)] leading-relaxed">
-        Dernières 1 / 3 / 5 / 12 / 24 h, lecture minute par minute du plus ancien au plus récent. Une seule charge
-        d’historique, puis interpolation locale. L’échelle hors terrasse reste fixe ; cocher la terrasse l’élargit si
-        besoin. Le chauffage d’appoint ne s’affiche que si la prise consomme plus de {HEATER_POWER_W}&nbsp;W.
+        ×1 = 1&nbsp;min/s, ×4 = 4&nbsp;min/s, ×16 = 16&nbsp;min/s. Une seule charge d’historique à la sélection de période,
+        puis lecture locale minute par minute. L’échelle hors terrasse reste fixe.
       </p>
     </section>
   );

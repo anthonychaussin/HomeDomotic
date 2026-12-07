@@ -139,7 +139,16 @@ app.MapGet("/api/metrics/events", async (DateTimeOffset? from, DateTimeOffset? t
     if (end - start > TimeSpan.FromHours(36.01)) return Results.BadRequest("Période trop longue.");
     if (start < DateTimeOffset.UtcNow.AddHours(-40)) return Results.BadRequest("Fenêtre trop ancienne.");
     string[] props = ["temperature", "humidity", "contact", "occupancy", "presence", "state", "position", "power"];
-    return Results.Ok(await s.GetMetricEventsInRangeAsync(start, end, props));
+    var page = await s.GetMetricEventsInRangeAsync(start, end, props);
+    return Results.Ok(new
+    {
+        events = page.Events,
+        truncated = page.Truncated,
+        counts = page.Counts,
+        complete = page.Truncated.Count == 0,
+        from = start,
+        to = end
+    });
 });
 app.MapGet("/api/energy/plugs", async (int? hours, double? houseKwh, bool? stack, string? linkyId, DateTimeOffset? from, DateTimeOffset? to, IDeviceStore s) =>
 {

@@ -1,4 +1,3 @@
-import { distanceFrom } from "../lib/thermalDistance";
 import type { ResolvedInteriorDoor } from "../lib/interiorDoors";
 import { openDoorIdSet } from "../lib/interiorDoors";
 import {
@@ -7,8 +6,15 @@ import {
   type SensorHeightsSettings,
 } from "../lib/sensorHeights";
 import floorPlan from "../assets/maison.svg";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { parseState, type ConfigItem, type Device } from "../lib/api";
+import {
+  buildOutsideWeightField,
+  buildWeightField,
+  heatFingerprint,
+  renderHeatFromFields,
+  type WeightField,
+} from "../lib/evolutionHeat";
 import { Btn, Muted } from "../ui/primitives";
 
 type Room = { id: string; name: string; points: number[][] };
@@ -139,47 +145,66 @@ export function ThermalPlan({
       : scaleRangeIndoor || scaleRange || null;
   const low = periodScale ? periodScale.low : liveLow;
   const high = periodScale ? Math.max(periodScale.high, periodScale.low + 1) : liveHigh;
+  // Cache des champs 1/d² : recalcul IDW géométrique seulement si portes / positions changent.
+  const weightCache = useRef<{
+    doorKey: string;
+    pinFields: Map<string, WeightField>;
+    outsideByContacts: Map<string, WeightField | null>;
+  }>({ doorKey: "", pinFields: new Map(), outsideByContacts: new Map() });
+  const heatImageCache = useRef<Map<string, { image: string; grid: Float64Array; width: number }>>(new Map());
+
   const heat = useMemo(() => {
     if (!indoor.length) return null;
-    const canvas = document.createElement("canvas");
-    canvas.width = 400;
-    canvas.height = 321;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    const grid = new Float64Array(canvas.width * canvas.height).fill(NaN);
-    const probes = indoor.map(s => ({ t: s.t, distance: distanceFrom(s, openDoors) }));
-    if (outside) {
-      const paths = contacts.filter(c => c.terrace && c.state === "ouverte").map(c => ({
-        inside: distanceFrom(c, openDoors), outside: Math.hypot(outside.x - c.x, outside.y - c.y)
-      }));
-      if (paths.length) probes.push({ t: outside.t, distance: point =>
-        Math.min(...paths.map(path => path.outside + path.inside(point)))
-      });
+    const openContactIds = contacts.filter((c) => c.terrace && c.state === "ouverte").map((c) => c.id);
+    const fp = heatFingerprint(
+      indoor.map((s) => s.t),
+      showTerrace && outside ? outside.t : null,
+      openContactIds,
+      low,
+      high,
+      metric
+    );
+    const cachedImg = heatImageCache.current.get(fp);
+    if (cachedImg) return cachedImg;
+
+    const doorKey = [...openDoors].sort().join(",");
+    if (weightCache.current.doorKey !== doorKey) {
+      weightCache.current = { doorKey, pinFields: new Map(), outsideByContacts: new Map() };
+      heatImageCache.current.clear();
     }
-    ctx.scale(4, 4);
-    ctx.clip(new Path2D("M18 5H78V40H66V70H18Z"));
-    for (let y = 20; y < 280; y++) {
-      for (let x = 72; x < 312; x++) {
-        const px = (x + .5) / 4;
-        const py = (y + .5) / 4;
-        let sum = 0, weights = 0;
-        for (const probe of probes) {
-          const d = probe.distance({ x: px, y: py });
-          if (!Number.isFinite(d)) continue;
-          const distanceSquared = d ** 2;
-          const weight = 1 / Math.max(.000001, distanceSquared);
-          sum += weight * probe.t;
-          weights += weight;
-        }
-        if (!weights) continue;
-        const value = sum / weights;
-        grid[y * canvas.width + x] = value;
-        ctx.fillStyle = color(value, low, high);
-        ctx.fillRect(x / 4, y / 4, .25, .25);
+    const fields: WeightField[] = [];
+    const temps: number[] = [];
+    for (const s of indoor) {
+      let field = weightCache.current.pinFields.get(s.deviceId);
+      if (!field) {
+        field = buildWeightField(s, openDoors);
+        weightCache.current.pinFields.set(s.deviceId, field);
+      }
+      fields.push(field);
+      temps.push(s.t);
+    }
+    if (showTerrace && outside && openContactIds.length) {
+      const cKey = openContactIds.slice().sort().join(",");
+      let outField = weightCache.current.outsideByContacts.get(cKey);
+      if (outField === undefined) {
+        outField = buildOutsideWeightField(
+          outside,
+          contacts.filter((c) => c.terrace && c.state === "ouverte"),
+          openDoors
+        );
+        weightCache.current.outsideByContacts.set(cKey, outField);
+      }
+      if (outField) {
+        fields.push(outField);
+        temps.push(outside.t);
       }
     }
-    return { image: canvas.toDataURL(), grid, width: canvas.width };
-  }, [indoor, low, high, outside, contacts, openDoors]);
+    const rendered = renderHeatFromFields(fields, temps, low, high);
+    if (!rendered) return null;
+    if (heatImageCache.current.size > 64) heatImageCache.current.clear();
+    heatImageCache.current.set(fp, rendered);
+    return rendered;
+  }, [indoor, low, high, outside, contacts, openDoors, showTerrace, metric]);
   const [cursor, setCursor] = useState<{x:number; y:number} | null>(null);
   const sensor = cursor && samples.find(s => Math.hypot(s.x - cursor.x, s.y - cursor.y) <= 1.55);
   const onTerrace = cursor && outside?.room && contains(outside.room, cursor.x, cursor.y);
