@@ -80,11 +80,15 @@ sealed class DeviceProfile {
                 false -> add("Éteinte")
                 null -> Unit
             }
-            brightnessPct?.let { add("$it %") }
-            when {
-                colorMode == "color_temp" || (colorTempMired != null && colorMode != "xy" && colorMode != "hs") ->
-                    colorTempMired?.let { add(colorTempLabel(it)) }
-                colorHex != null -> add("couleur")
+            // Ne pas afficher luminosité/couleur quand éteint : ça donne l’impression
+            // que l’état n’est pas à jour (« Éteinte · 100 % »).
+            if (powerOn != false) {
+                brightnessPct?.let { add("$it %") }
+                when {
+                    colorMode == "color_temp" || (colorTempMired != null && colorMode != "xy" && colorMode != "hs") ->
+                        colorTempMired?.let { add(colorTempLabel(it)) }
+                    colorHex != null -> add("couleur")
+                }
             }
         }.joinToString(" · ").ifBlank { "Lumière" }
     }

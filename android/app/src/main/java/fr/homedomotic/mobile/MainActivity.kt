@@ -24,10 +24,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +88,15 @@ private fun HomeApp(controller: MobileController, advanced: () -> Unit) {
     var selectedDevice by remember { mutableStateOf<String?>(null) }
     var morePage by remember { mutableStateOf<String?>(null) }
     var quickProfile by remember { mutableStateOf<DeviceProfile?>(null) }
+
+    // Polling léger en local : sans ça les lumières restent figées jusqu’à un pull manuel.
+    LaunchedEffect(state.source, state.home?.id) {
+        if (state.source != "Pi local" || state.home == null) return@LaunchedEffect
+        while (true) {
+            delay(5_000)
+            controller.refreshQuiet()
+        }
+    }
 
     fun openMore(page: String) {
         selectedDevice = null

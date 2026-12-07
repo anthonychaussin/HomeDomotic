@@ -152,6 +152,13 @@ class MobileController(context: Context) {
 
     fun refresh() = task("Actualisation…") { refreshNow() }
 
+    /** Actualisation sans bandeau « busy » (polling arrière-plan). */
+    fun refreshQuiet() {
+        worker.execute {
+            runCatching { refreshNow() }
+        }
+    }
+
     private fun refreshNow() {
         try {
             val (api, home) = backend()
@@ -308,10 +315,11 @@ class MobileController(context: Context) {
         val requestId = java.util.UUID.randomUUID().toString()
         if (api === local) {
             val status = local.runScenario(item, requestId)
+            refreshNow()
             update {
                 it.copy(
                     message = when (status) {
-                        "published" -> "Actions publiées ; vérifiez l’état remonté par les appareils."
+                        "published" -> "Scénario exécuté sur le Pi — états actualisés."
                         "aborted" -> "Scénario interrompu : conditions non réunies."
                         "waiting" -> "Scénario en attente d’un événement."
                         else -> "Demande déjà prise en charge."
@@ -319,7 +327,14 @@ class MobileController(context: Context) {
                 )
             }
         } else {
-            remote.runScenario(home.id, item, requestId)
+            runCatching { remote.runScenario(home.id, item, requestId) }
+                .onFailure { error ->
+                    val hint = error.message.orEmpty()
+                    val wifi = if (!local.isWifi()) " Connectez-vous au Wi‑Fi du foyer pour lancer depuis le Pi."
+                    else if (local.isPaired()) " Le Pi local est appairé : tirez pour actualiser, puis relancez."
+                    else ""
+                    error("Lancement distant indisponible.$wifi (${hint.take(120)})")
+                }
             update { it.copy(scenarioRuns = remote.scenarioRuns(home.id), message = "Scénario en attente du Pi.") }
         }
     }

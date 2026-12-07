@@ -100,8 +100,13 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             }
             if (action.Kind == "wait.delay")
             {
+                // Ne pas bloquer le moteur pendant l’attente : sinon un radar SDB
+                // qui se déclenche pendant le délai Entrée est traité trop tard
+                // (ou après un lights_off_elsewhere qui vient d’éteindre la SDB).
                 var seconds = Math.Clamp(action.Minutes ?? 3, 1, 30);
-                await Task.Delay(TimeSpan.FromSeconds(seconds), token);
+                executionGate.Release();
+                try { await Task.Delay(TimeSpan.FromSeconds(seconds), token); }
+                finally { await executionGate.WaitAsync(token); }
                 continue;
             }
             if (action.Kind == "return.arm")
@@ -778,7 +783,7 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
     private static readonly TimeSpan PresenceVacateClearFor = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan ArrivalQuietFor = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ArrivalGraceFor = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan DoorArrivalGraceFor = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DoorArrivalGraceFor = TimeSpan.FromSeconds(12);
 
     private static AutomationEvent SyntheticWaitEvent(JsonElement waitData, AutomationEvent fallback)
     {
@@ -887,6 +892,24 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
                     "Entrée protégée (retour en cours ou arrivée récente).",
                     new { keepRoomId, roomId, occupied = occupiedRooms.ToArray() });
                 continue;
+            }
+
+            // Pendant l’arrivée, ne pas éteindre la SDB : le radar entrée reste
+            // souvent vrai pendant qu’on passe dans la salle de bains.
+            var bathId = await FindRoomIdByNameAsync("Salle de bains");
+            if (bathId is not null && string.Equals(roomId, bathId, StringComparison.Ordinal))
+            {
+                var grace = await config.GetFactAsync("arrival-grace");
+                var door = await config.GetFactAsync("arrival-door-grace");
+                var arrivalActive = (grace is not null && Time(grace.Value, "until", out var gu) && gu > now)
+                    || (door is not null && Time(door.Value, "until", out var du) && du > now);
+                if (arrivalActive)
+                {
+                    await config.LogDecisionAsync("room.lights_off_elsewhere", roomId, "skip",
+                        "SDB protégée pendant l’arrivée (évite d’éteindre en marchant vers la baignoire).",
+                        new { keepRoomId, roomId });
+                    continue;
+                }
             }
 
             if (!await RoomIsClearForAsync(targetSensors, byId, now, PresenceClearFor))
@@ -1129,7 +1152,19 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         var bathId = await FindRoomIdByNameAsync("Salle de bains");
         if (bathId is null || !string.Equals(roomId, bathId, StringComparison.Ordinal)) return false;
         var door = await config.GetFactAsync("arrival-door-grace");
-        return door is not null && Time(door.Value, "until", out var until) && until > now;
+        if (door is null || !Time(door.Value, "until", out var until) || until <= now) return false;
+        // Ne reporter que le bleed (porte + radar entrée encore vrai). Si seul le
+        // radar SDB voit quelqu’un, allumer tout de suite.
+        var entranceRoomId = await FindRoomIdByNameAsync("Entrée");
+        if (entranceRoomId is null) return false;
+        var entranceSensors = (await config.ListAsync("assignment"))
+            .Where(a => a.Data.GetProperty("role").ValueEquals("sensor") &&
+                        a.Data.GetProperty("roomId").ValueEquals(entranceRoomId))
+            .Select(a => a.Data.GetProperty("deviceId").GetString()!)
+            .ToList();
+        if (entranceSensors.Count == 0) return false;
+        var byId = (await store.GetDevicesAsync()).ToDictionary(d => d.Id, StringComparer.Ordinal);
+        return await RoomHasEffectivePresenceAsync(entranceSensors, byId, now);
     }
 
     private async Task<bool> HomeWasQuietAsync(DateTimeOffset now, TimeSpan forAtLeast)
