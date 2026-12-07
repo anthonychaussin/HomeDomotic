@@ -21,7 +21,15 @@ fun HealthScreen(state: MobileState, controller: MobileController) {
     LaunchedEffect(Unit) {
         if (state.source == "Pi local" && state.healthSummary == null) controller.loadHealth()
     }
-    Heading("Santé Zigbee", "Appareils hors ligne regroupés")
+    Heading("Santé Zigbee", "Appareils hors ligne et pièce courante")
+    Tile {
+        Text("Où es-tu ?", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            state.healthLocation ?: "Tirez pour actualiser (Pi local).",
+            color = Mint,
+            fontSize = 15.sp
+        )
+    }
     Tile {
         Text("Réseau", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         OutlinedButton(

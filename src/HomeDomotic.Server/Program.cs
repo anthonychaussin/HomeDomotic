@@ -28,6 +28,7 @@ builder.Services.AddSingleton<DeviceNamingService>();
 builder.Services.AddSingleton<DeviceProfileService>();
 builder.Services.AddSingleton<IAutomationEventBus, AutomationEventBus>();
 builder.Services.AddSingleton<IApplicationLog, ApplicationLog>();
+builder.Services.AddSingleton<CurrentRoomService>();
 builder.Services.AddSingleton<AutomationEngine>();
 builder.Services.AddSingleton<LightingLearningService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ZigbeeGateway>());
@@ -193,7 +194,7 @@ app.MapDelete("/api/config/{id:guid}", async (Guid id, IConfigStore s) => await 
 app.MapPost("/api/simulate", async (SimulationRequest r, AutomationEngine e) => { try { return Results.Ok(await e.SimulateAsync(r)); } catch (ArgumentException ex) { return Results.BadRequest(ex.Message); } });
 app.MapGet("/api/runs", async (IConfigStore s) => Results.Ok(await s.RunsAsync()));
 app.MapGet("/api/decisions", async (int? limit, IConfigStore s) => Results.Ok(await s.DecisionsAsync(limit ?? 80)));
-app.MapGet("/api/health/devices", async (IDeviceStore store, IConfigStore configs) =>
+app.MapGet("/api/health/devices", async (IDeviceStore store, IConfigStore configs, CurrentRoomService currentRoom) =>
 {
     var devices = await store.GetDevicesAsync();
     var offline = devices.Where(d => d.Availability == "offline")
@@ -216,13 +217,27 @@ app.MapGet("/api/health/devices", async (IDeviceStore store, IConfigStore config
     var presenceIssues = allPresence
         .Select(i => new { code = i.Code, roomId = i.RoomId, roomName = i.RoomName, detail = i.Detail, severity = i.Severity })
         .ToList();
+    var locationText = await currentRoom.DescribeAsync();
+    var snap = await currentRoom.GetSnapshotAsync();
     return Results.Ok(new
     {
         total = devices.Count,
         offlineCount = offline.Count,
         offline,
         presenceIssueCount = allPresence.Count(i => i.Severity != "info"),
-        presenceIssues
+        presenceIssues,
+        location = locationText,
+        currentRoom = new
+        {
+            roomId = snap.RoomId,
+            roomName = snap.RoomName,
+            sensorId = snap.SensorId,
+            sensorName = snap.SensorName,
+            since = snap.Since,
+            lastDetectionAt = snap.LastDetectionAt,
+            away = snap.Away,
+            nightHold = snap.NightHold
+        }
     });
 });
 app.MapGet("/api/backup/config", async (IConfigStore s) =>

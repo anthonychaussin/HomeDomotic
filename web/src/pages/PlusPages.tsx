@@ -268,6 +268,7 @@ function HealthPage() {
     offline: { id: string; name: string; updatedAt: string }[];
     presenceIssueCount?: number;
     presenceIssues?: { code: string; roomId: string; roomName: string; detail: string; severity?: string }[];
+    location?: string;
   } | null>(null);
   useEffect(() => {
     api<typeof health>("health/devices").then(setHealth);
@@ -277,6 +278,10 @@ function HealthPage() {
       <Back />
       <PageTitle title="Santé" />
       <Card>
+        <strong className="text-sm">Pièce courante</strong>
+        <Muted>{health?.location ?? "Lecture…"}</Muted>
+      </Card>
+      <Card className="mt-3">
         <Muted>
           {health ? `${health.offlineCount} hors ligne / ${health.total}` : "Lecture…"}
         </Muted>

@@ -38,6 +38,7 @@ data class MobileState(
     val activityLines: List<String> = emptyList(),
     val healthSummary: String? = null,
     val healthOffline: List<String> = emptyList(),
+    val healthLocation: String? = null,
     val backupStatus: String? = null,
     val energyDeviceId: String? = null,
     val energyPoints: List<LinkyPoint> = emptyList(),
@@ -382,9 +383,17 @@ class MobileController(context: Context) {
         val summary = if (health.optInt("offlineCount") == 0)
             "Tous les appareils joignables (${health.optInt("total")})."
         else "${health.optInt("offlineCount")} hors ligne sur ${health.optInt("total")}."
+        val location = health.optString("location").ifBlank { null }
         if (offlineNames.isEmpty()) HomeAlerts.clearOfflineFingerprints(context)
         else HomeAlerts.notifyOffline(context, offlineNames)
-        update { it.copy(healthSummary = summary, healthOffline = offlineNames, message = null) }
+        update {
+            it.copy(
+                healthSummary = summary,
+                healthOffline = offlineNames,
+                healthLocation = location,
+                message = null
+            )
+        }
     }
 
     fun exportBackup() = task("Export de la config…") {
