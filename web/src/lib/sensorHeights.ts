@@ -108,18 +108,35 @@ export function correctClimateReading(
   rhPercent: number | undefined | null,
   heightM: number,
   settings: Pick<SensorHeightsSettings, "referenceHeightM" | "gradientCPerM">,
-  opts?: { outdoor?: boolean }
+  opts?: {
+    outdoor?: boolean;
+    /** Offset capteur (°C) appliqué avant correction de hauteur. */
+    temperatureOffsetC?: number;
+    /** Offset capteur (points de %) appliqué avant correction de hauteur. */
+    humidityOffsetPercent?: number;
+  }
 ): CorrectedClimate {
   const rawT = typeof tempC === "number" && Number.isFinite(tempC) ? tempC : undefined;
   const rawH = typeof rhPercent === "number" && Number.isFinite(rhPercent) ? rhPercent : undefined;
-  if (opts?.outdoor || rawT == null) {
-    return { temperature: rawT, humidity: rawH, rawTemperature: rawT, rawHumidity: rawH, corrected: false };
+  const tOff = opts?.temperatureOffsetC ?? 0;
+  const hOff = opts?.humidityOffsetPercent ?? 0;
+  const inT = rawT != null ? rawT + tOff : undefined;
+  const inH = rawH != null ? Math.max(0, Math.min(100, rawH + hOff)) : undefined;
+  if (opts?.outdoor || inT == null) {
+    const changed = (rawT != null && Math.abs(tOff) > 1e-9) || (rawH != null && Math.abs(hOff) > 1e-9);
+    return {
+      temperature: inT ?? rawT,
+      humidity: inH ?? rawH,
+      rawTemperature: rawT,
+      rawHumidity: rawH,
+      corrected: changed,
+    };
   }
-  const tCorr = correctTemperature(rawT, heightM, settings.referenceHeightM, settings.gradientCPerM);
-  const corrected = Math.abs(tCorr - rawT) > 1e-9;
-  let hCorr = rawH;
-  if (rawH != null) {
-    const td = dewPointMagnus(rawT, rawH);
+  const tCorr = correctTemperature(inT, heightM, settings.referenceHeightM, settings.gradientCPerM);
+  const corrected = Math.abs(tCorr - (rawT ?? tCorr)) > 1e-9 || Math.abs(hOff) > 1e-9;
+  let hCorr = inH;
+  if (inH != null) {
+    const td = dewPointMagnus(inT, inH);
     hCorr = relativeHumidityAt(tCorr, td);
   }
   return {
@@ -131,11 +148,12 @@ export function correctClimateReading(
   };
 }
 
-/** Applique la correction T/HR sur une copie des devices (état JSON). */
+/** Applique offset + correction hauteur sur une copie des devices (état JSON). */
 export function applyHeightCorrectionToDevices(
   devices: Device[],
   settings: SensorHeightsSettings,
-  pinNames?: Map<string, string>
+  pinNames?: Map<string, string>,
+  offsets?: Record<string, { temperatureC?: number; humidityPercent?: number }>
 ): Device[] {
   return devices.map((d) => {
     const outdoor = isOutdoorClimateSensor(d, pinNames?.get(d.id));
@@ -143,12 +161,17 @@ export function applyHeightCorrectionToDevices(
     const hasT = typeof state.temperature === "number";
     const hasH = typeof state.humidity === "number";
     if (!hasT && !hasH) return d;
+    const off = offsets?.[d.id];
     const corr = correctClimateReading(
       hasT ? Number(state.temperature) : null,
       hasH ? Number(state.humidity) : null,
       heightFor(settings, d.id),
       settings,
-      { outdoor }
+      {
+        outdoor,
+        temperatureOffsetC: off?.temperatureC,
+        humidityOffsetPercent: off?.humidityPercent,
+      }
     );
     if (!corr.corrected) return d;
     const next = { ...state };

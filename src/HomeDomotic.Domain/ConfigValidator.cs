@@ -203,6 +203,40 @@ public static class ConfigValidator
                     if (prop.Value.TryGetProperty("hideFromHealth", out var hide) &&
                         hide.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                         throw new ArgumentException("hideFromHealth doit être un booléen.");
+                    if (prop.Value.TryGetProperty("until", out var until))
+                    {
+                        if (until.ValueKind != JsonValueKind.String ||
+                            !DateTimeOffset.TryParse(until.GetString(), out var untilAt))
+                            throw new ArgumentException("Date de fin d’exclusion climatique invalide.");
+                        if (!DateTimeOffset.TryParse(since.GetString(), out var sinceAt) || untilAt <= sinceAt)
+                            throw new ArgumentException("until doit être postérieur à since.");
+                    }
+                }
+                break;
+            case "sensor_offsets":
+                if (!data.TryGetProperty("offsets", out var offsetMap) || offsetMap.ValueKind != JsonValueKind.Object)
+                    throw new ArgumentException("Offsets de capteurs manquants.");
+                var offsetCount = 0;
+                foreach (var prop in offsetMap.EnumerateObject())
+                {
+                    if (++offsetCount > 200) throw new ArgumentException("Trop d’offsets de capteurs.");
+                    if (string.IsNullOrWhiteSpace(prop.Name) || prop.Name.Length > 100)
+                        throw new ArgumentException("Identifiant de capteur invalide.");
+                    if (prop.Value.ValueKind != JsonValueKind.Object)
+                        throw new ArgumentException("Offset de capteur invalide.");
+                    var hasT = prop.Value.TryGetProperty("temperatureC", out var tOff) &&
+                               tOff.ValueKind == JsonValueKind.Number;
+                    var hasH = prop.Value.TryGetProperty("humidityPercent", out var hOff) &&
+                               hOff.ValueKind == JsonValueKind.Number;
+                    if (!hasT && !hasH)
+                        throw new ArgumentException("Offset sans température ni humidité.");
+                    if (hasT && tOff.GetDouble() is < -10 or > 10)
+                        throw new ArgumentException("Offset température hors plage (−10…+10 °C).");
+                    if (hasH && hOff.GetDouble() is < -30 or > 30)
+                        throw new ArgumentException("Offset humidité hors plage (−30…+30 %).");
+                    if (prop.Value.TryGetProperty("note", out var offNote) &&
+                        (offNote.ValueKind != JsonValueKind.String || (offNote.GetString()?.Length ?? 0) > 200))
+                        throw new ArgumentException("Note d’offset trop longue.");
                 }
                 break;
             default: throw new ArgumentException("Type de configuration inconnu.");

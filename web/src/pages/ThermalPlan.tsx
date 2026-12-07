@@ -6,6 +6,7 @@ import {
   type SensorHeightsSettings,
 } from "../lib/sensorHeights";
 import { ignoresClimate, parseClimatePolicy } from "../lib/climatePolicy";
+import { parseSensorOffsets } from "../lib/sensorOffsets";
 import floorPlan from "../assets/maison.svg";
 import { useMemo, useRef, useState } from "react";
 import { parseState, type ConfigItem, type Device } from "../lib/api";
@@ -102,12 +103,13 @@ export function ThermalPlan({
   void _hideLegend;
   const heightSettings = heightSettingsProp || (configs ? parseSensorHeights(configs) : null);
   const climatePolicy = useMemo(() => (configs ? parseClimatePolicy(configs) : { exclusions: [] }), [configs]);
+  const sensorOffsets = useMemo(() => (configs ? parseSensorOffsets(configs).offsets : {}), [configs]);
   const pinNames = useMemo(() => new Map(pins.map((p) => [p.deviceId, p.name])), [pins]);
   const rawSource = devicesOverride || devices;
   const source = useMemo(() => {
     if (!heightSettings) return rawSource;
-    return applyHeightCorrectionToDevices(rawSource, heightSettings, pinNames);
-  }, [rawSource, heightSettings, pinNames]);
+    return applyHeightCorrectionToDevices(rawSource, heightSettings, pinNames, sensorOffsets);
+  }, [rawSource, heightSettings, pinNames, sensorOffsets]);
   const humidity = metric === "humidity";
   const unit = humidity ? "%" : "°C";
   const openDoors = useMemo(() => openDoorIdSet(interiorDoors), [interiorDoors]);

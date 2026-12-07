@@ -14,7 +14,15 @@ object ClimatePolicy {
         val sinceMs = runCatching { Instant.parse(since).toEpochMilli() }.getOrElse {
             runCatching { Instant.parse(since.replace(" ", "T")).toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
         }
-        return atMs >= sinceMs
+        if (atMs < sinceMs) return false
+        val until = row.optString("until")
+        if (until.isNotBlank()) {
+            val untilMs = runCatching { Instant.parse(until).toEpochMilli() }.getOrElse {
+                runCatching { Instant.parse(until.replace(" ", "T")).toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
+            }
+            if (atMs >= untilMs) return false
+        }
+        return true
     }
 
     fun stripLiveClimate(profile: fr.homedomotic.mobile.device.DeviceProfile, config: List<ConfigDocument>): fr.homedomotic.mobile.device.DeviceProfile {

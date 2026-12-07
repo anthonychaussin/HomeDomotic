@@ -485,7 +485,9 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
                 if (state.RootElement.TryGetProperty("temperature", out var indoorValue) &&
                     weather.Value.TryGetProperty("temperature_2m", out var outdoorValue))
                 {
-                    var indoor = indoorValue.GetDouble(); var outdoor = outdoorValue.GetDouble();
+                    var offsets = await LoadSensorOffsetsAsync();
+                    var indoor = SensorOffsets.ApplyTemperature(offsets, plan.IndoorSensorId, indoorValue.GetDouble());
+                    var outdoor = outdoorValue.GetDouble();
                     var lead = (int)Math.Clamp(Math.Ceiling(Math.Max(0, plan.TargetC - indoor) * plan.MinutesPerDegree +
                         Math.Max(0, 20 - outdoor) * plan.OutdoorPenaltyMinutesPerDegree), 0, 480);
                     thermalEstimate = new
@@ -611,6 +613,14 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
                 CoverSemantics.TryReadRoller(doc.RootElement, out var roller))
             {
                 value = JsonSerializer.SerializeToElement(CoverSemantics.ToOpenPercent(roller)!);
+            }
+            else if ((p.Property is "temperature" or "humidity") && value.ValueKind == JsonValueKind.Number)
+            {
+                var offsets = await LoadSensorOffsetsAsync();
+                var adjusted = p.Property == "temperature"
+                    ? SensorOffsets.ApplyTemperature(offsets, p.DeviceId!, value.GetDouble())
+                    : SensorOffsets.ApplyHumidity(offsets, p.DeviceId!, value.GetDouble());
+                value = JsonSerializer.SerializeToElement(adjusted);
             }
             return ScenarioEvaluator.Matches(value, p.Operator!, p.Value!.Value);
         }
@@ -1139,6 +1149,12 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         var item = (await config.ListAsync(ClimatePolicy.ConfigKind)).FirstOrDefault();
         if (item is null) return false;
         return ClimatePolicy.Ignores(ClimatePolicy.Parse(item.Data), deviceId, property, at);
+    }
+
+    private async Task<SensorOffsets.Document> LoadSensorOffsetsAsync()
+    {
+        var item = (await config.ListAsync(SensorOffsets.ConfigKind)).FirstOrDefault();
+        return item is null ? SensorOffsets.Empty : SensorOffsets.Parse(item.Data);
     }
 
     private async Task<string?> FindRoomIdByNameAsync(string name)

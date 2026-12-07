@@ -22,6 +22,7 @@ import {
   type SensorHeightsSettings,
 } from "../lib/sensorHeights";
 import { ignoresClimate, parseClimatePolicy, type ClimatePolicySettings } from "../lib/climatePolicy";
+import { parseSensorOffsets, type SensorOffsetsSettings } from "../lib/sensorOffsets";
 import { EVOLUTION_MINUTES_PER_SEC } from "../lib/evolutionHeat";
 import { ThermalPlan, contactLocations } from "./ThermalPlan";
 
@@ -94,7 +95,8 @@ function scaleFromCorrectedBags(
   settings: SensorHeightsSettings,
   pinNames: Map<string, string>,
   devices: Device[],
-  climate: ClimatePolicySettings
+  climate: ClimatePolicySettings,
+  offsets: SensorOffsetsSettings["offsets"] = {}
 ) {
   const vals: number[] = [];
   frameBags.forEach((bags, i) => {
@@ -109,7 +111,12 @@ function scaleFromCorrectedBags(
       const h = typeof bag.humidity === "number" ? bag.humidity : null;
       if (metric === "temperature" && t == null) continue;
       if (metric === "humidity" && h == null) continue;
-      const corr = correctClimateReading(t, h, heightFor(settings, id), settings, { outdoor });
+      const off = offsets[id];
+      const corr = correctClimateReading(t, h, heightFor(settings, id), settings, {
+        outdoor,
+        temperatureOffsetC: off?.temperatureC,
+        humidityOffsetPercent: off?.humidityPercent,
+      });
       const v = metric === "temperature" ? corr.temperature : corr.humidity;
       if (typeof v === "number" && Number.isFinite(v) && !(metric === "humidity" && (v < 0 || v > 100))) vals.push(v);
     }
@@ -194,6 +201,7 @@ export function PlanEvolution({
 
   const heightSettings = useMemo(() => parseSensorHeights(configs), [configs]);
   const climatePolicy = useMemo(() => parseClimatePolicy(configs), [configs]);
+  const sensorOffsets = useMemo(() => parseSensorOffsets(configs).offsets, [configs]);
   const pinNames = useMemo(() => new Map(pins.map((p) => [p.deviceId, p.name])), [pins]);
   const isOutdoorPin = (p: Pin) => /terrasse|extérieur|exterieur|\bext\b/i.test(p.name);
 
@@ -221,13 +229,45 @@ export function PlanEvolution({
   }, [timestamps, series, chronological]);
 
   const scaleIndoor = useMemo(
-    () => scaleFromCorrectedBags(frameBags, timestamps, metric, indoorDeviceIds, heightSettings, pinNames, devices, climatePolicy),
-    [frameBags, timestamps, metric, indoorDeviceIds, heightSettings, pinNames, devices, climatePolicy]
+    () =>
+      scaleFromCorrectedBags(
+        frameBags,
+        timestamps,
+        metric,
+        indoorDeviceIds,
+        heightSettings,
+        pinNames,
+        devices,
+        climatePolicy,
+        sensorOffsets
+      ),
+    [frameBags, timestamps, metric, indoorDeviceIds, heightSettings, pinNames, devices, climatePolicy, sensorOffsets]
   );
   const scaleWithTerrace = useMemo(() => {
     const ids = new Set([...indoorDeviceIds, ...terraceDeviceIds]);
-    return scaleFromCorrectedBags(frameBags, timestamps, metric, ids, heightSettings, pinNames, devices, climatePolicy);
-  }, [frameBags, timestamps, metric, indoorDeviceIds, terraceDeviceIds, heightSettings, pinNames, devices, climatePolicy]);
+    return scaleFromCorrectedBags(
+      frameBags,
+      timestamps,
+      metric,
+      ids,
+      heightSettings,
+      pinNames,
+      devices,
+      climatePolicy,
+      sensorOffsets
+    );
+  }, [
+    frameBags,
+    timestamps,
+    metric,
+    indoorDeviceIds,
+    terraceDeviceIds,
+    heightSettings,
+    pinNames,
+    devices,
+    climatePolicy,
+    sensorOffsets,
+  ]);
 
   useEffect(() => {
     setIndex(0);

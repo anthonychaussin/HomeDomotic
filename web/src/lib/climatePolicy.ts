@@ -7,6 +7,8 @@ export type ClimateExclusion = {
   properties: ("temperature" | "humidity")[];
   /** ISO instant — historique avant cette date reste utilisable. */
   since: string;
+  /** ISO instant — exclusion active tant que at < until (absent = indéfini). */
+  until?: string;
   note?: string;
   /** Exclut des alertes Santé (offline…) tout en gardant l’enregistrement DB. */
   hideFromHealth?: boolean;
@@ -37,6 +39,7 @@ export function parseClimatePolicy(configs: ConfigItem[]): ClimatePolicySettings
         deviceId,
         properties: properties.length ? properties : ["temperature", "humidity"],
         since,
+        until: typeof row.until === "string" ? row.until : undefined,
         note: typeof row.note === "string" ? row.note : undefined,
         hideFromHealth: row.hideFromHealth === true,
       });
@@ -48,12 +51,13 @@ export function parseClimatePolicy(configs: ConfigItem[]): ClimatePolicySettings
 export function serializeClimatePolicy(settings: ClimatePolicySettings) {
   const ignoreTemperatureHumidity: Record<
     string,
-    { since: string; properties: string[]; note?: string; hideFromHealth?: boolean }
+    { since: string; until?: string; properties: string[]; note?: string; hideFromHealth?: boolean }
   > = {};
   for (const ex of settings.exclusions) {
     ignoreTemperatureHumidity[ex.deviceId] = {
       since: ex.since,
       properties: [...ex.properties],
+      ...(ex.until ? { until: ex.until } : {}),
       ...(ex.note ? { note: ex.note } : {}),
       ...(ex.hideFromHealth ? { hideFromHealth: true } : {}),
     };
@@ -72,9 +76,14 @@ export function ignoresClimate(
   if (!Number.isFinite(t)) return false;
   for (const ex of settings.exclusions) {
     if (ex.deviceId !== deviceId) continue;
-    if (!ex.properties.includes(property)) continue;
+    if (!ex.properties.includes(property as "temperature" | "humidity")) continue;
     const since = new Date(ex.since).getTime();
-    if (Number.isFinite(since) && t >= since) return true;
+    if (!Number.isFinite(since) || t < since) continue;
+    if (ex.until) {
+      const until = new Date(ex.until).getTime();
+      if (Number.isFinite(until) && t >= until) continue;
+    }
+    return true;
   }
   return false;
 }

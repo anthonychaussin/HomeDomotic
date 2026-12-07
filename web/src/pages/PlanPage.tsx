@@ -615,6 +615,7 @@ function ClimatePolicyEditor({
         deviceId: p.deviceId,
         properties: ["temperature", "humidity"],
         since: previous?.since || nowIso,
+        ...(previous?.until ? { until: previous.until } : {}),
         note: previous?.note || `T/HR ignorés pour ${p.name}`,
         ...(previous?.hideFromHealth ? { hideFromHealth: true } : {}),
       });

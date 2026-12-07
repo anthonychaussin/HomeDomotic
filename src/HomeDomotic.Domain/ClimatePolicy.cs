@@ -5,7 +5,9 @@ namespace HomeDomotic.Domain;
 /// <summary>
 /// Politique climatique réversible : certains capteurs ne doivent plus
 /// fournir température / humidité aux cartes, moyennes et scénarios,
-/// tout en gardant lux / présence / etc. L’historique avant <c>since</c> reste utilisable.
+/// tout en gardant lux / présence / etc.
+/// Fenêtre d’exclusion : <c>since &lt;= at &lt; until</c> (si <c>until</c> absent : depuis <c>since</c> indéfiniment).
+/// L’historique hors fenêtre reste utilisable ; rien n’est supprimé en DB.
 /// </summary>
 public static class ClimatePolicy
 {
@@ -16,7 +18,8 @@ public static class ClimatePolicy
         IReadOnlyList<string> Properties,
         DateTimeOffset Since,
         string? Note,
-        bool HideFromHealth = false);
+        bool HideFromHealth = false,
+        DateTimeOffset? Until = null);
 
     public sealed record Document(IReadOnlyList<Exclusion> Exclusions);
 
@@ -35,6 +38,11 @@ public static class ClimatePolicy
                     DateTimeOffset.TryParse(sinceEl.GetString(), out var parsed))
                     since = parsed.ToUniversalTime();
             }
+            DateTimeOffset? until = null;
+            if (prop.Value.TryGetProperty("until", out var untilEl) &&
+                untilEl.ValueKind == JsonValueKind.String &&
+                DateTimeOffset.TryParse(untilEl.GetString(), out var untilParsed))
+                until = untilParsed.ToUniversalTime();
             var properties = new List<string>();
             if (prop.Value.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Array)
             {
@@ -50,7 +58,7 @@ public static class ClimatePolicy
                 : null;
             var hideFromHealth = prop.Value.TryGetProperty("hideFromHealth", out var hide) &&
                                  hide.ValueKind is JsonValueKind.True;
-            list.Add(new Exclusion(prop.Name, properties, since, note, hideFromHealth));
+            list.Add(new Exclusion(prop.Name, properties, since, note, hideFromHealth, until));
         }
         return new Document(list);
     }
@@ -58,11 +66,14 @@ public static class ClimatePolicy
     public static bool Ignores(Document doc, string deviceId, string property, DateTimeOffset at)
     {
         if (property is not ("temperature" or "humidity")) return false;
+        var instant = at.ToUniversalTime();
         foreach (var ex in doc.Exclusions)
         {
             if (!string.Equals(ex.DeviceId, deviceId, StringComparison.Ordinal)) continue;
             if (!ex.Properties.Contains(property, StringComparer.Ordinal)) continue;
-            if (at.ToUniversalTime() >= ex.Since) return true;
+            if (instant < ex.Since) continue;
+            if (ex.Until is { } until && instant >= until) continue;
+            return true;
         }
         return false;
     }

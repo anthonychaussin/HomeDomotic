@@ -15,6 +15,7 @@ import {
   serializeSensorHeights,
 } from "../lib/sensorHeights";
 import { climateCutoffLabel, ignoresClimate, parseClimatePolicy } from "../lib/climatePolicy";
+import { parseSensorOffsets } from "../lib/sensorOffsets";
 import { PowerScheduleEditor } from "./PowerScheduleEditor";
 import { FacetControls, MeasureList, UnsupportedList } from "./FacetControls";
 import { PlugConsumptionChart } from "./PlugConsumptionChart";
@@ -222,10 +223,14 @@ function CorrectedClimateHint({
   }
   if (isOutdoorClimateSensor(device)) return null;
   const settings = parseSensorHeights(configs);
+  const off = parseSensorOffsets(configs).offsets[device.id];
   const rawT = typeof state.temperature === "number" ? Number(state.temperature) : null;
   const rawH = typeof state.humidity === "number" ? Number(state.humidity) : null;
   if (rawT == null) return null;
-  const corr = correctClimateReading(rawT, rawH, heightFor(settings, device.id), settings);
+  const corr = correctClimateReading(rawT, rawH, heightFor(settings, device.id), settings, {
+    temperatureOffsetC: off?.temperatureC,
+    humidityOffsetPercent: off?.humidityPercent,
+  });
   if (!corr.corrected) return null;
   return (
     <p className="mt-2 mb-0 text-xs text-[var(--muted)]">

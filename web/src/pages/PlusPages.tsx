@@ -4,6 +4,7 @@ import { api, type Device } from "../lib/api";
 import { useHomeData } from "../hooks/useHomeData";
 import { isMetricDevice, metricProperties, metricUnit, propertyLabel } from "../lib/profiles";
 import { climateCutoffLabel, ignoresClimate, parseClimatePolicy } from "../lib/climatePolicy";
+import { parseSensorOffsets } from "../lib/sensorOffsets";
 import { Btn, Card, Field, Input, Muted, PageTitle, Select } from "../ui/primitives";
 
 function Back() {
@@ -61,6 +62,7 @@ export function PlusRoutes() {
 function MetricsPage() {
   const { devices, configs } = useHomeData();
   const climate = useMemo(() => parseClimatePolicy(configs || []), [configs]);
+  const offsets = useMemo(() => parseSensorOffsets(configs || []).offsets, [configs]);
   const sensors = useMemo(() => devices.filter(isMetricDevice), [devices]);
   const [deviceId, setDeviceId] = useState("");
   const [property, setProperty] = useState("");
@@ -94,11 +96,18 @@ function MetricsPage() {
   }, [selected, hours, activeProperty]);
 
   const points = useMemo(() => {
+    const off = offsets[selected];
+    const dt = activeProperty === "temperature" ? off?.temperatureC ?? 0 : 0;
+    const dh = activeProperty === "humidity" ? off?.humidityPercent ?? 0 : 0;
     return rows
-      .map((r) => ({ t: Date.parse(r.bucketStart), v: r.lastValue ?? r.maxValue ?? r.minValue }))
+      .map((r) => {
+        const raw = r.lastValue ?? r.maxValue ?? r.minValue;
+        const v = typeof raw === "number" ? raw + dt + dh : raw;
+        return { t: Date.parse(r.bucketStart), v };
+      })
       .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v as number))
       .filter((p) => !ignoresClimate(climate, selected, activeProperty, p.t)) as { t: number; v: number }[];
-  }, [rows, climate, selected, activeProperty]);
+  }, [rows, climate, selected, activeProperty, offsets]);
 
   const max = Math.max(...points.map((p) => p.v), 1);
   const min = Math.min(...points.map((p) => p.v), 0);
