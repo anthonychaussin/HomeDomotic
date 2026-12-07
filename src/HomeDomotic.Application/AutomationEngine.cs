@@ -777,7 +777,6 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
     private static readonly TimeSpan PresenceVacateClearFor = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan ArrivalQuietFor = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ArrivalGraceFor = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan PresenceMuteAfterFade = TimeSpan.FromHours(8);
 
     private static AutomationEvent SyntheticWaitEvent(JsonElement waitData, AutomationEvent fallback)
     {
@@ -1041,7 +1040,19 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         await config.SetFactAsync("presence-mute:" + roomId,
             JsonSerializer.SerializeToElement(new { until, lightId, at = DateTimeOffset.UtcNow }));
         await config.LogDecisionAsync("presence.mute", roomId, "on",
-            "Allumage présence coupé jusqu’à la fin du silence nuit.", new { lightId, until });
+            "Allumage présence (room.lights) coupé jusqu’à la fin du fade.", new { lightId, until });
+    }
+
+    private async Task ClearPresenceMuteForLightAsync(string lightId)
+    {
+        var asg = (await config.ListAsync("assignment")).FirstOrDefault(a =>
+            a.Data.GetProperty("role").ValueEquals("light") &&
+            a.Data.GetProperty("deviceId").ValueEquals(lightId));
+        if (asg is null) return;
+        var roomId = asg.Data.GetProperty("roomId").GetString()!;
+        await config.DeleteFactAsync("presence-mute:" + roomId);
+        await config.LogDecisionAsync("presence.mute", roomId, "off",
+            "Silence présence levé (réveil / lever de soleil).", new { lightId });
     }
 
     private async Task<string?> FindRoomIdByNameAsync(string name)
@@ -1151,11 +1162,12 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             if (await NeedsFadeAsync(light, now))
             {
                 var minutes = action.Minutes!.Value;
+                var until = now.AddMinutes(minutes);
                 await commands.FadeOffAsync(light, minutes);
-                await config.SetFactAsync("fade-off:" + light, JsonSerializer.SerializeToElement(new { start = now, until = now.AddMinutes(minutes) }));
+                await config.SetFactAsync("fade-off:" + light, JsonSerializer.SerializeToElement(new { start = now, until }));
+                // Coupe seulement les allumages présence room.lights pendant le fade — pas Matin / light.wake / device.set.
+                await MutePresenceForLightRoomAsync(light, until);
             }
-            // Empêche « Présence – pièce active » de rallumer la chambre pendant la nuit.
-            await MutePresenceForLightRoomAsync(light, now.Add(PresenceMuteAfterFade));
             return;
         }
         if (action.Kind == "cover.open_on_return")
@@ -1250,6 +1262,9 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         }
         if (action.Kind == "light.wake")
         {
+            // Lever de soleil / réveil : annule silence présence et fade-off résiduels sur cette lampe.
+            await ClearPresenceMuteForLightAsync(deviceId!);
+            await config.DeleteFactAsync("fade-off:" + deviceId!);
             await config.StartRampAsync(deviceId!, action.From!.Value, action.To!.Value,
                 action.Minutes!.Value, automationId, eventKey, wake: true);
             return;
