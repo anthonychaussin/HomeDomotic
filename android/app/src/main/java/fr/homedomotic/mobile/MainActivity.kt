@@ -175,7 +175,8 @@ private fun HomeApp(controller: MobileController, advanced: () -> Unit) {
                                     controller.removeDevice(device) { selectedDevice = null }
                                 },
                                 onMetrics = { openMore("metrics") },
-                                onSaveSchedule = { id, data -> controller.saveDeviceSchedule(id, data) }
+                                onSaveSchedule = { id, data -> controller.saveDeviceSchedule(id, data) },
+                                controller = controller,
                             )
                         }
                     }
@@ -185,10 +186,11 @@ private fun HomeApp(controller: MobileController, advanced: () -> Unit) {
                             "activity" -> ActivityScreen(state, controller)
                             "health" -> HealthScreen(state, controller)
                             "backup" -> BackupScreen(state, controller)
-                            "energy" -> EnergyScreen(state, controller)
-                            "equipments" -> fr.homedomotic.mobile.ui.equipments.EquipmentsScreen(
-                                state, controller, onOpen = { selectedDevice = it; morePage = null; tab = 0 }
-                            )
+                            "energy" -> EnergyScreen(state, controller) { id ->
+                                morePage = null
+                                selectedDevice = id
+                                tab = 0
+                            }
                             else -> MetricsScreen(state, controller)
                         }
                     }
@@ -237,8 +239,7 @@ private fun HomeApp(controller: MobileController, advanced: () -> Unit) {
                         onEnergy = { openMore("energy") },
                         onActivity = { openMore("activity") },
                         onHealth = { openMore("health") },
-                        onBackup = { openMore("backup") },
-                        onEquipments = { openMore("equipments") }
+                        onBackup = { openMore("backup") }
                     )
                 }
                 Spacer(Modifier.height(12.dp))

@@ -18,6 +18,7 @@ import {
   zonedTimeToUtc,
   type Mix,
 } from "../lib/tempo";
+import { EnergyPlugsPanel } from "../ui/EnergyPlugsPanel";
 import { Muted, PageTitle, Seg } from "../ui/primitives";
 
 type Cursor = { y: number; mo: number; d: number };
@@ -344,7 +345,7 @@ export function EnergyPage() {
             ))}
           </ul>
           <details className="mt-5 p-3 rounded-[14px] border border-[var(--line)] bg-[#1d131c]">
-            <summary className="cursor-pointer font-bold">Détails</summary>
+            <summary className="cursor-pointer font-bold">Détails Tempo</summary>
             <div className="mt-2.5">
               {REGS.map((r) => {
                 const key = "current_tier" + r.tier + "_summ_delivered";
@@ -365,6 +366,34 @@ export function EnergyPage() {
               })}
             </div>
           </details>
+
+          <EnergyPlugsPanel
+            hours={
+              scale === "hour"
+                ? 36
+                : scale === "day"
+                  ? daysInMonth(cursor.y, cursor.mo) * 24 + 24
+                  : Math.min(400 * 24, 8760)
+            }
+            fromIso={
+              scale === "hour"
+                ? new Date(zonedTimeToUtc(cursor.y, cursor.mo, cursor.d, 0)).toISOString()
+                : scale === "day"
+                  ? new Date(zonedTimeToUtc(cursor.y, cursor.mo, 1, 0)).toISOString()
+                  : new Date(zonedTimeToUtc(cursor.y, 1, 1, 0)).toISOString()
+            }
+            toIso={
+              scale === "hour"
+                ? new Date(zonedTimeToUtc(cursor.y, cursor.mo, cursor.d, 0) + 24 * 3600 * 1000).toISOString()
+                : scale === "day"
+                  ? new Date(zonedTimeToUtc(cursor.y, cursor.mo, daysInMonth(cursor.y, cursor.mo), 0) + 24 * 3600 * 1000).toISOString()
+                  : new Date(zonedTimeToUtc(cursor.y + 1, 1, 1, 0)).toISOString()
+            }
+            houseKwh={totalK}
+            houseEuro={totalE}
+            linkyId={meter.id}
+            showStack={scale === "hour"}
+          />
         </>
       )}
     </div>
