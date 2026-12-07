@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
+import fr.homedomotic.mobile.device.stateJson
 import fr.homedomotic.mobile.ui.theme.Danger
 import fr.homedomotic.mobile.ui.theme.Gold
 import fr.homedomotic.mobile.ui.theme.Soft

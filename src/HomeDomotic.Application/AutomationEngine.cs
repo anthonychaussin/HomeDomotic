@@ -38,6 +38,7 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
 
     private async Task HandleAsync(AutomationEvent e, CancellationToken token)
     {
+        await MaybeArmDoorArrivalGraceAsync(e);
         await ResumeWaitsAsync(e, token);
         var context = new EvaluationContext(store);
         foreach (var (id, rule) in await config.RulesAsync())
@@ -777,6 +778,7 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
     private static readonly TimeSpan PresenceVacateClearFor = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan ArrivalQuietFor = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ArrivalGraceFor = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan DoorArrivalGraceFor = TimeSpan.FromSeconds(30);
 
     private static AutomationEvent SyntheticWaitEvent(JsonElement waitData, AutomationEvent fallback)
     {
@@ -1081,7 +1083,53 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         if (entranceRoomId is null || !string.Equals(roomId, entranceRoomId, StringComparison.Ordinal)) return false;
         if (await AnyReturnPendingAsync(now)) return true;
         var grace = await config.GetFactAsync("arrival-grace");
-        return grace is not null && Time(grace.Value, "until", out var until) && until > now;
+        if (grace is not null && Time(grace.Value, "until", out var until) && until > now) return true;
+        var door = await config.GetFactAsync("arrival-door-grace");
+        return door is not null && Time(door.Value, "until", out var doorUntil) && doorUntil > now;
+    }
+
+    /// <summary>
+    /// Ouverture porte d’entrée : fenêtre courte où la SDB ne s’allume pas
+    /// (le radar SDB voit souvent le couloir / l’entrée à travers la cloison).
+    /// </summary>
+    private async Task MaybeArmDoorArrivalGraceAsync(AutomationEvent e)
+    {
+        if (e.Kind != "device.changed") return;
+        if (!e.Payload.TryGetProperty("deviceId", out var idEl) || idEl.GetString() is not { } deviceId) return;
+        if (!e.Payload.TryGetProperty("previous", out var previous) || !e.Payload.TryGetProperty("current", out var current)) return;
+        if (!ContactBecameOpen(previous, current)) return;
+
+        var entranceRoomId = await FindRoomIdByNameAsync("Entrée");
+        if (entranceRoomId is null) return;
+        var isEntranceDoor = (await config.ListAsync("assignment")).Any(a =>
+            a.Data.GetProperty("deviceId").ValueEquals(deviceId) &&
+            a.Data.GetProperty("roomId").ValueEquals(entranceRoomId));
+        if (!isEntranceDoor) return;
+
+        var now = DateTimeOffset.UtcNow;
+        var until = now.Add(DoorArrivalGraceFor);
+        await config.SetFactAsync("arrival-door-grace",
+            JsonSerializer.SerializeToElement(new { at = now, until, deviceId }));
+        await config.SetFactAsync("arrival-grace",
+            JsonSerializer.SerializeToElement(new { at = now, until, from = "door" }));
+        await config.LogDecisionAsync("arrival.door", entranceRoomId, "grace",
+            "Porte d’entrée ouverte — priorité entrée, SDB en attente.", new { deviceId, until });
+    }
+
+    private static bool ContactBecameOpen(JsonElement previous, JsonElement current)
+    {
+        if (!current.TryGetProperty("contact", out var now) || !previous.TryGetProperty("contact", out var before))
+            return false;
+        // Zigbee contact: true = fermé, false = ouvert
+        return before.ValueKind == JsonValueKind.True && now.ValueKind == JsonValueKind.False;
+    }
+
+    private async Task<bool> ShouldDeferBathroomLightsAsync(string roomId, DateTimeOffset now)
+    {
+        var bathId = await FindRoomIdByNameAsync("Salle de bains");
+        if (bathId is null || !string.Equals(roomId, bathId, StringComparison.Ordinal)) return false;
+        var door = await config.GetFactAsync("arrival-door-grace");
+        return door is not null && Time(door.Value, "until", out var until) && until > now;
     }
 
     private async Task<bool> HomeWasQuietAsync(DateTimeOffset now, TimeSpan forAtLeast)
@@ -1237,6 +1285,12 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             {
                 await config.LogDecisionAsync("room.lights", room, "skip",
                     "Silence présence encore actif (Bonne nuit).", new { room });
+                return;
+            }
+            if (state == "ON" && room is not null && await ShouldDeferBathroomLightsAsync(room, now))
+            {
+                await config.LogDecisionAsync("room.lights", room, "skip",
+                    "Porte d’entrée ouverte récemment — SDB reportée (évite le radar qui voit le couloir).", new { room });
                 return;
             }
             var litAny = false;
