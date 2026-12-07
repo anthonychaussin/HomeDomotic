@@ -3,12 +3,13 @@ using System.Text.Json;
 namespace HomeDomotic.Application;
 
 public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, CommandService commands,
-    IApplicationLog log, IAutomationEventBus events)
+    IApplicationLog log, IAutomationEventBus events, CurrentRoomService currentRoom)
 {
     private readonly SemaphoreSlim executionGate = new(1);
     private readonly EastWindowProtection eastWindow = new(config, store);
     private readonly HomeReturnService homeReturn = new(config, store);
     private readonly RoomLuxService luxControl = new(config, store, commands);
+    private readonly CurrentRoomService currentRoom = currentRoom;
 
     private sealed class EvaluationContext(IDeviceStore store, AutomationEvent? current = null, string? matchedAwaitKind = null)
     {
@@ -36,13 +37,26 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
 
     private const string WaitPrefix = "wait:";
 
+    private static bool IsLegacyPresenceLightingRule(string? name) =>
+        !string.IsNullOrWhiteSpace(name) &&
+        (name.Contains("pièce active", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("piece active", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("éteindre si vide", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("eteindre si vide", StringComparison.OrdinalIgnoreCase));
+
     private async Task HandleAsync(AutomationEvent e, CancellationToken token)
     {
+        // Localisation centrale (pièce courante) avant les scénarios legacy.
+        try { await currentRoom.HandleEventAsync(e); }
+        catch (Exception ex) { log.EventFailed(ex, "current-room:" + e.Kind); }
+        await MaybeArmDoorArrivalGraceAsync(e);
         await ResumeWaitsAsync(e, token);
         var context = new EvaluationContext(store);
         foreach (var (id, rule) in await config.RulesAsync())
         {
             if (!rule.Enabled || !rule.Triggers.Any(t => TriggerMatches(t, e)) || !await ConditionsMatchAsync(rule.Conditions, e.At, context)) continue;
+            // Neutralise les anciennes routines présence (remplacées par current-room).
+            if (IsLegacyPresenceLightingRule(rule.Name)) continue;
             if (e.Kind == "network.quiet_departure" && !await DepartureStillCurrentAsync(e)) continue;
             var finish = rule.Actions.FirstOrDefault(a => a.Kind == "return.finish");
             // Les scénarios chaînés (arm + wait.event + finish) démarrent sur l’arrivée téléphone :
@@ -99,8 +113,13 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             }
             if (action.Kind == "wait.delay")
             {
+                // Ne pas bloquer le moteur pendant l’attente : sinon un radar SDB
+                // qui se déclenche pendant le délai Entrée est traité trop tard
+                // (ou après un lights_off_elsewhere qui vient d’éteindre la SDB).
                 var seconds = Math.Clamp(action.Minutes ?? 3, 1, 30);
-                await Task.Delay(TimeSpan.FromSeconds(seconds), token);
+                executionGate.Release();
+                try { await Task.Delay(TimeSpan.FromSeconds(seconds), token); }
+                finally { await executionGate.WaitAsync(token); }
                 continue;
             }
             if (action.Kind == "return.arm")
@@ -118,12 +137,18 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
                 if (e is null || !await homeReturn.FinishAsync(action.NetworkDeviceId!, e))
                     return new(ActionRunStatus.Aborted, "Retour non terminé (PC ou conditions non réunies).");
             }
-            else if (action.Kind is "return.cancel" or "home.end_return")
+            else if (action.Kind == "return.cancel")
             {
                 await homeReturn.CancelAsync(action.NetworkDeviceId!);
                 await ClearWaitsForNetworkAsync(action.NetworkDeviceId!);
                 // Branche annuler : stoppe la suite (les actions suivantes ne doivent pas s’exécuter).
                 return new(ActionRunStatus.Aborted, "Parcours retour annulé.");
+            }
+            else if (action.Kind == "home.end_return")
+            {
+                // Clore le parcours retour sans interrompre le scénario (ex. Bonne nuit : extinction ensuite).
+                await homeReturn.CancelAsync(action.NetworkDeviceId!);
+                await ClearWaitsForNetworkAsync(action.NetworkDeviceId!);
             }
             else if (action.Kind == "room.regulate_lux") await luxControl.ApplyAsync(luxPlan!);
             else await ExecuteActionAsync(action, automationId, segmentKey, e, token);
@@ -769,6 +794,9 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
     private static readonly TimeSpan PresenceClearFor = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan PresenceOffCooldown = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan PresenceVacateClearFor = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan ArrivalQuietFor = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan ArrivalGraceFor = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan DoorArrivalGraceFor = TimeSpan.FromSeconds(12);
 
     private static AutomationEvent SyntheticWaitEvent(JsonElement waitData, AutomationEvent fallback)
     {
@@ -870,6 +898,32 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         {
             if (occupiedRooms.Contains(roomId)) continue;
             if (!sensorsByRoom.TryGetValue(roomId, out var targetSensors)) continue; // pas de radar → ne pas toucher
+
+            if (await ShouldProtectEntranceAsync(roomId, now))
+            {
+                await config.LogDecisionAsync("room.lights_off_elsewhere", roomId, "skip",
+                    "Entrée protégée (retour en cours ou arrivée récente).",
+                    new { keepRoomId, roomId, occupied = occupiedRooms.ToArray() });
+                continue;
+            }
+
+            // Pendant l’arrivée, ne pas éteindre la SDB : le radar entrée reste
+            // souvent vrai pendant qu’on passe dans la salle de bains.
+            var bathId = await FindRoomIdByNameAsync("Salle de bains");
+            if (bathId is not null && string.Equals(roomId, bathId, StringComparison.Ordinal))
+            {
+                var grace = await config.GetFactAsync("arrival-grace");
+                var door = await config.GetFactAsync("arrival-door-grace");
+                var arrivalActive = (grace is not null && Time(grace.Value, "until", out var gu) && gu > now)
+                    || (door is not null && Time(door.Value, "until", out var du) && du > now);
+                if (arrivalActive)
+                {
+                    await config.LogDecisionAsync("room.lights_off_elsewhere", roomId, "skip",
+                        "SDB protégée pendant l’arrivée (évite d’éteindre en marchant vers la baignoire).",
+                        new { keepRoomId, roomId });
+                    continue;
+                }
+            }
 
             if (!await RoomIsClearForAsync(targetSensors, byId, now, PresenceClearFor))
             {
@@ -1002,6 +1056,180 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         return light is not null && RoomLuxService.OnBrightness(light).HasValue;
     }
 
+    private async Task<bool> IsFadeOffActiveAsync(string deviceId, DateTimeOffset now)
+    {
+        var fade = await config.GetFactAsync("fade-off:" + deviceId);
+        return fade is not null && Time(fade.Value, "until", out var until) && until > now;
+    }
+
+    private async Task<bool> IsPresenceMutedAsync(string roomId, DateTimeOffset now)
+    {
+        var mute = await config.GetFactAsync("presence-mute:" + roomId);
+        return mute is not null && Time(mute.Value, "until", out var until) && until > now;
+    }
+
+    private async Task MutePresenceForLightRoomAsync(string lightId, DateTimeOffset until)
+    {
+        var asg = (await config.ListAsync("assignment")).FirstOrDefault(a =>
+            a.Data.GetProperty("role").ValueEquals("light") &&
+            a.Data.GetProperty("deviceId").ValueEquals(lightId));
+        if (asg is null) return;
+        var roomId = asg.Data.GetProperty("roomId").GetString()!;
+        await config.SetFactAsync("presence-mute:" + roomId,
+            JsonSerializer.SerializeToElement(new { until, lightId, at = DateTimeOffset.UtcNow }));
+        await config.LogDecisionAsync("presence.mute", roomId, "on",
+            "Allumage présence (room.lights) coupé jusqu’à la fin du fade.", new { lightId, until });
+    }
+
+    private async Task ClearPresenceMuteForLightAsync(string lightId)
+    {
+        var asg = (await config.ListAsync("assignment")).FirstOrDefault(a =>
+            a.Data.GetProperty("role").ValueEquals("light") &&
+            a.Data.GetProperty("deviceId").ValueEquals(lightId));
+        if (asg is null) return;
+        var roomId = asg.Data.GetProperty("roomId").GetString()!;
+        await config.DeleteFactAsync("presence-mute:" + roomId);
+        await config.LogDecisionAsync("presence.mute", roomId, "off",
+            "Silence présence levé (réveil / lever de soleil).", new { lightId });
+    }
+
+    private async Task<string?> FindRoomIdByNameAsync(string name)
+    {
+        foreach (var room in await config.ListAsync("room"))
+            if (room.Data.TryGetProperty("name", out var n) &&
+                string.Equals(n.GetString(), name, StringComparison.OrdinalIgnoreCase))
+                return room.Id.ToString();
+        return null;
+    }
+
+    private async Task<bool> AnyReturnPendingAsync(DateTimeOffset at)
+    {
+        foreach (var fact in await config.FactsAsync())
+        {
+            if (!fact.Key.StartsWith("return:", StringComparison.Ordinal)) continue;
+            var phone = fact.Key["return:".Length..];
+            if (phone.Length > 0 && await homeReturn.PendingAsync(phone, at)) return true;
+        }
+        return false;
+    }
+
+    private async Task<bool> ShouldProtectEntranceAsync(string roomId, DateTimeOffset now)
+    {
+        var entranceRoomId = await FindRoomIdByNameAsync("Entrée");
+        if (entranceRoomId is null || !string.Equals(roomId, entranceRoomId, StringComparison.Ordinal)) return false;
+        if (await AnyReturnPendingAsync(now)) return true;
+        var grace = await config.GetFactAsync("arrival-grace");
+        if (grace is not null && Time(grace.Value, "until", out var until) && until > now) return true;
+        var door = await config.GetFactAsync("arrival-door-grace");
+        return door is not null && Time(door.Value, "until", out var doorUntil) && doorUntil > now;
+    }
+
+    /// <summary>
+    /// Ouverture porte d’entrée : fenêtre courte où la SDB ne s’allume pas
+    /// (le radar SDB voit souvent le couloir / l’entrée à travers la cloison).
+    /// </summary>
+    private async Task MaybeArmDoorArrivalGraceAsync(AutomationEvent e)
+    {
+        if (e.Kind != "device.changed") return;
+        if (!e.Payload.TryGetProperty("deviceId", out var idEl) || idEl.GetString() is not { } deviceId) return;
+        if (!e.Payload.TryGetProperty("previous", out var previous) || !e.Payload.TryGetProperty("current", out var current)) return;
+        if (!ContactBecameOpen(previous, current)) return;
+
+        var entranceRoomId = await FindRoomIdByNameAsync("Entrée");
+        if (entranceRoomId is null) return;
+        var isEntranceDoor = (await config.ListAsync("assignment")).Any(a =>
+            a.Data.GetProperty("deviceId").ValueEquals(deviceId) &&
+            a.Data.GetProperty("roomId").ValueEquals(entranceRoomId));
+        if (!isEntranceDoor) return;
+
+        var now = DateTimeOffset.UtcNow;
+        var until = now.Add(DoorArrivalGraceFor);
+        await config.SetFactAsync("arrival-door-grace",
+            JsonSerializer.SerializeToElement(new { at = now, until, deviceId }));
+        await config.SetFactAsync("arrival-grace",
+            JsonSerializer.SerializeToElement(new { at = now, until, from = "door" }));
+        await config.LogDecisionAsync("arrival.door", entranceRoomId, "grace",
+            "Porte d’entrée ouverte — priorité entrée, SDB en attente.", new { deviceId, until });
+    }
+
+    private static bool ContactBecameOpen(JsonElement previous, JsonElement current)
+    {
+        if (!current.TryGetProperty("contact", out var now) || !previous.TryGetProperty("contact", out var before))
+            return false;
+        // Zigbee contact: true = fermé, false = ouvert
+        return before.ValueKind == JsonValueKind.True && now.ValueKind == JsonValueKind.False;
+    }
+
+    private async Task<bool> ShouldDeferBathroomLightsAsync(string roomId, DateTimeOffset now)
+    {
+        var bathId = await FindRoomIdByNameAsync("Salle de bains");
+        if (bathId is null || !string.Equals(roomId, bathId, StringComparison.Ordinal)) return false;
+        var door = await config.GetFactAsync("arrival-door-grace");
+        if (door is null || !Time(door.Value, "until", out var until) || until <= now) return false;
+        // Ne reporter que le bleed (porte + radar entrée encore vrai). Si seul le
+        // radar SDB voit quelqu’un, allumer tout de suite.
+        var entranceRoomId = await FindRoomIdByNameAsync("Entrée");
+        if (entranceRoomId is null) return false;
+        var entranceSensors = (await config.ListAsync("assignment"))
+            .Where(a => a.Data.GetProperty("role").ValueEquals("sensor") &&
+                        a.Data.GetProperty("roomId").ValueEquals(entranceRoomId))
+            .Select(a => a.Data.GetProperty("deviceId").GetString()!)
+            .ToList();
+        if (entranceSensors.Count == 0) return false;
+        var byId = (await store.GetDevicesAsync()).ToDictionary(d => d.Id, StringComparer.Ordinal);
+        return await RoomHasEffectivePresenceAsync(entranceSensors, byId, now);
+    }
+
+    private async Task<bool> HomeWasQuietAsync(DateTimeOffset now, TimeSpan forAtLeast)
+    {
+        // Ignore la fenêtre toute récente (détection d’arrivée en cours).
+        var windowEnd = now.AddSeconds(-30);
+        var windowStart = windowEnd - forAtLeast;
+        if (windowEnd <= windowStart) return false;
+        var sensors = (await config.ListAsync("assignment"))
+            .Where(a => a.Data.GetProperty("role").ValueEquals("sensor"))
+            .Select(a => a.Data.GetProperty("deviceId").GetString()!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (sensors.Count == 0) return false;
+        foreach (var sensorId in sensors)
+            if (await store.WasOccupiedSinceAsync(sensorId, windowStart, windowEnd)) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Première présence après une maison calme : allume l’entrée même si le radar
+    /// déclencheur est une autre pièce (ex. salle de bains qui voit le couloir).
+    /// </summary>
+    private async Task MaybeWelcomeEntranceAsync(string litRoomId, DateTimeOffset now)
+    {
+        var entranceRoomId = await FindRoomIdByNameAsync("Entrée");
+        if (entranceRoomId is null || string.Equals(litRoomId, entranceRoomId, StringComparison.Ordinal)) return;
+
+        var grace = await config.GetFactAsync("arrival-grace");
+        if (grace is not null && Time(grace.Value, "until", out var existingUntil) && existingUntil > now) return;
+        if (!await HomeWasQuietAsync(now, ArrivalQuietFor)) return;
+
+        await config.SetFactAsync("arrival-grace", JsonSerializer.SerializeToElement(new
+        {
+            at = now,
+            until = now.Add(ArrivalGraceFor),
+            from = litRoomId
+        }));
+
+        foreach (var item in await config.ListAsync("assignment"))
+        {
+            var d = item.Data;
+            if (!d.GetProperty("role").ValueEquals("light") ||
+                !d.GetProperty("roomId").ValueEquals(entranceRoomId)) continue;
+            var lightId = d.GetProperty("deviceId").GetString()!;
+            if (await IsFadeOffActiveAsync(lightId, now) || await IsPresenceMutedAsync(entranceRoomId, now)) continue;
+            await commands.ExecuteAsync(new(lightId, "state", JsonSerializer.SerializeToElement("ON")), "automation");
+        }
+        await config.LogDecisionAsync("arrival.welcome", entranceRoomId, "on",
+            "Première présence après calme — allumage entrée.", new { litRoomId });
+    }
+
     private async Task ExecuteActionAsync(AutomationAction action, Guid automationId, string eventKey, AutomationEvent? e, CancellationToken token)
     {
         var deviceId = action.ResolveDeviceId(e) ?? action.DeviceId;
@@ -1009,16 +1237,21 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         {
             foreach (var light in await OtherLightsAsync(action.RoomId!))
                 await commands.ExecuteAsync(new(light, "state", JsonSerializer.SerializeToElement("OFF")), "automation");
+            // Bonne nuit : fige la localisation sur la chambre même si le fade est sauté.
+            await currentRoom.BeginNightHoldAsync(action.RoomId!, DateTimeOffset.UtcNow);
             return;
         }
         if (action.Kind == "room.lights_off_elsewhere")
         {
-            await LightsOffElsewhereAsync(action.RoomId!);
+            // Remplacé par CurrentRoomService (relais de pièce).
+            await config.LogDecisionAsync("room.lights_off_elsewhere", action.RoomId ?? "", "skip",
+                "Ignoré — logique pièce courante active.", null);
             return;
         }
         if (action.Kind == "room.lights_off_for_sensor")
         {
-            await LightsOffForSensorAsync(action.ResolveDeviceId(e) ?? action.DeviceId, e?.At ?? DateTimeOffset.UtcNow);
+            await config.LogDecisionAsync("room.lights_off_for_sensor", action.DeviceId ?? "", "skip",
+                "Ignoré — on n’éteint plus sur fin de radar (pièce courante sticky).", null);
             return;
         }
         if (action.Kind == "light.fade_off")
@@ -1026,12 +1259,18 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             var light = deviceId!;
             foreach (var ramp in (await config.ActiveRampsAsync()).Where(r => r.DeviceId == light))
                 await config.FailRampAsync(ramp, "Rampe remplacée par une extinction progressive.");
-            if (await NeedsFadeAsync(light, DateTimeOffset.UtcNow))
+            var now = DateTimeOffset.UtcNow;
+            if (await NeedsFadeAsync(light, now))
             {
                 var minutes = action.Minutes!.Value;
+                var until = now.AddMinutes(minutes);
                 await commands.FadeOffAsync(light, minutes);
-                await config.SetFactAsync("fade-off:" + light, JsonSerializer.SerializeToElement(new { start = DateTimeOffset.UtcNow, until = DateTimeOffset.UtcNow.AddMinutes(minutes) }));
+                await config.SetFactAsync("fade-off:" + light, JsonSerializer.SerializeToElement(new { start = now, until }));
+                // Coupe seulement les allumages présence room.lights pendant le fade — pas Matin / light.wake / device.set.
+                await MutePresenceForLightRoomAsync(light, until);
             }
+            var chambreId = await FindRoomIdByNameAsync("Chambre");
+            if (chambreId is not null) await currentRoom.BeginNightHoldAsync(chambreId, now);
             return;
         }
         if (action.Kind == "cover.open_on_return")
@@ -1096,18 +1335,51 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             var room = action.Kind == "home.lights.off" ? null : action.RoomId;
             var state = action.Kind == "home.lights.off" ? "OFF" : action.State!;
             var role = action.Kind == "room.shutters" ? "shutter" : "light";
+            var now = DateTimeOffset.UtcNow;
+            if (state == "ON" && room is not null)
+            {
+                var snap = await currentRoom.GetSnapshotAsync();
+                if (snap.NightHold || snap.Away)
+                {
+                    await config.LogDecisionAsync("room.lights", room, "skip",
+                        snap.Away ? "Absent — pas d’allumage présence." : "Bonne nuit — pas d’allumage présence.",
+                        new { room });
+                    return;
+                }
+            }
+            if (state == "ON" && room is not null && await IsPresenceMutedAsync(room, now))
+            {
+                await config.LogDecisionAsync("room.lights", room, "skip",
+                    "Silence présence encore actif (Bonne nuit).", new { room });
+                return;
+            }
+            var litAny = false;
             foreach (var item in await config.ListAsync("assignment"))
             {
                 var d = item.Data;
                 if (d.GetProperty("role").GetString() != role ||
                     room is not null && d.GetProperty("roomId").GetString() != room) continue;
-                await commands.ExecuteAsync(new(d.GetProperty("deviceId").GetString()!, "state",
+                var targetId = d.GetProperty("deviceId").GetString()!;
+                if (state == "ON" && await IsFadeOffActiveAsync(targetId, now))
+                {
+                    await config.LogDecisionAsync("room.lights", targetId, "skip",
+                        "Extinction progressive encore en cours.", new { room });
+                    continue;
+                }
+                await commands.ExecuteAsync(new(targetId, "state",
                     JsonSerializer.SerializeToElement(state)), "automation");
+                litAny = true;
             }
+            if (litAny && state == "ON" && room is not null)
+                await MaybeWelcomeEntranceAsync(room, now);
             return;
         }
         if (action.Kind == "light.wake")
         {
+            // Lever de soleil / réveil : annule silence présence et fade-off résiduels sur cette lampe.
+            await ClearPresenceMuteForLightAsync(deviceId!);
+            await config.DeleteFactAsync("fade-off:" + deviceId!);
+            await currentRoom.EndNightHoldAsync(DateTimeOffset.UtcNow);
             await config.StartRampAsync(deviceId!, action.From!.Value, action.To!.Value,
                 action.Minutes!.Value, automationId, eventKey, wake: true);
             return;

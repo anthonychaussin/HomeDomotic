@@ -98,7 +98,12 @@ class LocalApi(private val context: Context) : MobileApi {
 
     override fun devices(homeId: String): List<Device> = JSONArray(call("GET", "/api/devices")).let { rows ->
         (0 until rows.length()).map { i -> rows.getJSONObject(i).let {
-            Device(it.getString("id"), it.getString("name"), it.getString("state"), it.optString("availability", "unknown"),
+            val stateText = when (val raw = it.opt("state")) {
+                is JSONObject -> raw.toString()
+                is String -> raw
+                else -> "{}"
+            }
+            Device(it.getString("id"), it.getString("name"), stateText, it.optString("availability", "unknown"),
                 it.optBoolean("powerProbablyCut"), it.optBoolean("stateFresh", true), it.optJSONArray("capabilities") ?: JSONArray(),
                 it.optString("discoveredTypeId").ifBlank { null },
                 it.optBoolean("needsReview"))
@@ -219,7 +224,10 @@ class LocalApi(private val context: Context) : MobileApi {
             val status = connection.responseCode
             val content = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
-            if (status !in 200..299) error("Erreur du Pi : HTTP $status")
+            if (status !in 200..299) {
+                val detail = content.trim().take(160).ifBlank { "sans détail" }
+                error("Erreur du Pi : HTTP $status — $detail")
+            }
             return content
         } catch (error: Exception) { endpoint = null; throw error }
         finally { connection.disconnect() }
