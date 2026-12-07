@@ -1,0 +1,214 @@
+import { distanceFrom } from "../lib/thermalDistance";
+import floorPlan from "../assets/maison.svg";
+import { useMemo, useState } from "react";
+import { parseState, type Device } from "../lib/api";
+
+type Room = { id: string; name: string; points: number[][] };
+type Pin = { id: string; deviceId: string; name: string; x: number; y: number };
+// Coordinates are just inside each opening in maison.svg. The entrance leads to the landing.
+const contactLocations = [
+  { id: "0xa4c13827bcfeffff", label: "Porte d’entrée", x: 18.1, y: 34.5, terrace: false },
+  { id: "0xa4c13826790effff", label: "Porte-fenêtre séjour 1", x: 65.9, y: 49, terrace: true },
+  { id: "0xa4c13827dd39ffff", label: "Porte-fenêtre séjour 2", x: 65.9, y: 60, terrace: true },
+  { id: "0xa4c138277c9effff", label: "Fenêtre chambre", x: 72, y: 39.9, terrace: true },
+];
+
+function contains(room: Room, x: number, y: number) {
+  let inside = false;
+  const p = room.points;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [a,b] = p[i], [c,d] = p[j];
+    if ((b > y) !== (d > y) && x < (c-a)*(y-b)/(d-b)+a) inside = !inside;
+  }
+  return inside;
+}
+
+const palette = ["#3448bd","#318ed2","#51c5b2","#f3d16b","#de6949","#ae2546"];
+function color(t: number, low: number, high: number) {
+  const pos = Math.max(0, Math.min(5, 5 * (t - low) / (high - low)));
+  const i = Math.floor(pos);
+  const a = palette[i], b = palette[Math.min(5,i+1)];
+  const channels = [1,3,5].map(k => {
+    const start = parseInt(a.slice(k,k+2),16);
+    return Math.round(start + (parseInt(b.slice(k,k+2),16)-start)*(pos-i));
+  });
+  return "rgb("+channels.join(",")+")";
+}
+
+export function Heaters() {
+  return <g fill="#ffc187" stroke="#38231d" strokeWidth=".2" pointerEvents="none">
+    <rect x="75.25" y="6.8" width="1.05" height="4.63" rx=".25"><title>Chauffage chambre</title></rect>
+    <rect x="59.85" y="68.55" width="5.1" height="1.05" rx=".25"><title>Chauffage séjour</title></rect>
+  </g>;
+}
+
+export function ThermalPlan({rooms,pins,devices,metric}: {metric:"temperature" | "humidity"; rooms:Room[]; pins:Pin[]; devices:Device[]}) {
+  const humidity = metric === "humidity";
+  const unit = humidity ? "%" : "°C";
+  const [showTerrace, setShowTerrace] = useState(() => localStorage.getItem("thermal.terrace") !== "hidden");
+  const contacts = useMemo(() => contactLocations.map(location => {
+    const device = devices.find(d => d.id === location.id);
+    const value = device && parseState(device).contact;
+    const known = typeof value === "boolean" && device?.availability !== "offline" && device?.stateFresh !== false;
+    return { ...location, state: known ? (value ? "fermée" : "ouverte") : "inconnue" };
+  }), [devices]);
+  const samples = useMemo(() => pins.flatMap(p => {
+    const device = devices.find(d => d.id === p.deviceId);
+    if (!device) return [];
+    const t = parseState(device)[metric];
+    if (typeof t !== "number" || !Number.isFinite(t) || (humidity && (t < 0 || t > 100))) return [];
+    const room = rooms.find(r => contains(r,p.x,p.y));
+    return [{...p,t,room, label:p.name === "Capteur Salon" ? "Cuisine · Capteur Salon" : p.name}];
+  }),[pins,devices,rooms,metric,humidity]);
+  const indoor = useMemo(() => samples.filter(s => s.room && s.room.name !== "Terrasse"), [samples]);
+  const outside = samples.find(s => s.room?.name === "Terrasse");
+  const values = indoor.map(s => s.t);
+  if (showTerrace && outside) values.push(outside.t);
+  const low = values.length ? Math.floor(Math.min(...values)) : 0;
+  const high = Math.max(low + 1, Math.ceil(Math.max(...values)));
+  const heat = useMemo(() => {
+    if (!indoor.length) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 321;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const grid = new Float64Array(canvas.width * canvas.height).fill(NaN);
+    // The inside outline follows the walls of maison.svg, including the open passage.
+    const probes = indoor.map(s => ({ t: s.t, distance: distanceFrom(s) }));
+    if (outside) {
+      const paths = contacts.filter(c => c.terrace && c.state === "ouverte").map(c => ({
+        inside: distanceFrom(c), outside: Math.hypot(outside.x - c.x, outside.y - c.y)
+      }));
+      if (paths.length) probes.push({ t: outside.t, distance: point =>
+        Math.min(...paths.map(path => path.outside + path.inside(point)))
+      });
+    }
+    ctx.scale(4, 4);
+    ctx.clip(new Path2D("M18 5H78V40H66V70H18Z"));
+    for (let y = 20; y < 280; y++) {
+      for (let x = 72; x < 312; x++) {
+        const px = (x + .5) / 4;
+        const py = (y + .5) / 4;
+        let sum = 0, weights = 0;
+        for (const probe of probes) {
+          const distanceSquared = probe.distance({ x: px, y: py }) ** 2;
+          const weight = 1 / Math.max(.000001, distanceSquared);
+          sum += weight * probe.t;
+          weights += weight;
+        }
+        if (!weights) continue;
+        const value = sum / weights;
+        grid[y * canvas.width + x] = value;
+        ctx.fillStyle = color(value, low, high);
+        ctx.fillRect(x / 4, y / 4, .25, .25);
+      }
+    }
+    return { image: canvas.toDataURL(), grid, width: canvas.width };
+  }, [indoor, low, high, outside, contacts]);
+  const [cursor, setCursor] = useState<{x:number; y:number} | null>(null);
+  const sensor = cursor && samples.find(s => Math.hypot(s.x - cursor.x, s.y - cursor.y) <= 1.55);
+  const onTerrace = cursor && outside?.room && contains(outside.room, cursor.x, cursor.y);
+  const value = sensor ? sensor.t : onTerrace ? (showTerrace ? outside?.t : undefined)
+    : cursor && heat ? heat.grid[Math.floor(cursor.y * 4) * heat.width + Math.floor(cursor.x * 4)] : undefined;
+  return (
+    <section className="grid gap-3 text-[var(--text)]">
+      <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
+        <input
+          type="checkbox"
+          checked={showTerrace}
+          onChange={(event) => {
+            setShowTerrace(event.target.checked);
+            localStorage.setItem("thermal.terrace", event.target.checked ? "visible" : "hidden");
+          }}
+        />{" "}
+        Colorer la terrasse
+      </label>
+      <div className="relative w-full max-w-4xl">
+        <svg
+          onPointerLeave={() => setCursor(null)}
+          onPointerMove={(event) => {
+            const matrix = event.currentTarget.getScreenCTM();
+            if (matrix) setCursor(new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()));
+          }}
+          viewBox="0 0 100 80.2"
+          className="w-full max-w-4xl rounded-xl bg-[#1a1218]"
+          aria-label={humidity ? "Carte d’humidité" : "Carte thermique"}
+        >
+          <image href={floorPlan} width="100" height="80.2" />
+          {heat && <image href={heat.image} width="100" height="80.25" opacity=".8" style={{ mixBlendMode: "multiply" }} />}
+          {showTerrace && outside && (
+            <polygon
+              aria-label={humidity ? "Humidité de la terrasse" : "Température de la terrasse"}
+              points={outside.room?.points.map((p) => p.join(",")).join(" ")}
+              fill={color(outside.t, low, high)}
+              opacity=".8"
+              style={{ mixBlendMode: "multiply" }}
+            />
+          )}
+          <Heaters />
+          {samples.map((s, i) => (
+            <g key={s.id}>
+              <title>
+                {s.label} · {s.t} {unit}
+              </title>
+              <circle cx={s.x} cy={s.y} r="1.55" fill="#222" />
+              <text x={s.x} y={s.y + 0.58} fontSize="1.7" textAnchor="middle" fill="white">
+                {i + 1}
+              </text>
+            </g>
+          ))}
+        </svg>
+        {cursor && value != null && Number.isFinite(value) && (
+          <div
+            role="tooltip"
+            className="pointer-events-none absolute z-10 rounded-lg bg-[#0a0508] border border-[var(--line)] px-2 py-1 text-sm text-white whitespace-nowrap"
+            style={{
+              left: cursor.x + "%",
+              top: (cursor.y / 80.2) * 100 + "%",
+              transform: (cursor.x > 60 ? "translateX(calc(-100% - 10px))" : "translateX(10px)") + " translateY(-100%)",
+            }}
+          >
+            {sensor ? sensor.label : onTerrace ? "Terrasse" : "Estimation"} ·{" "}
+            {value.toLocaleString("fr-FR", { maximumFractionDigits: sensor ? 2 : 1 })} {unit}
+          </div>
+        )}
+      </div>
+      <div className="max-w-sm">
+        <div className="h-2.5 rounded-full" style={{ background: "linear-gradient(to right," + palette.join(",") + ")" }} />
+        <div className="flex justify-between text-xs text-[var(--muted)] mt-1">
+          {[low, (low + high) / 2, high].map((t) => (
+            <span key={t}>
+              {t.toLocaleString("fr-FR")} {unit}
+            </span>
+          ))}
+        </div>
+      </div>
+      {showTerrace && outside && (
+        <p className="m-0 text-sm text-[var(--muted)]">
+          Terrasse · {outside.t.toLocaleString("fr-FR")} {unit}
+        </p>
+      )}
+      <ul className="m-0 p-0 list-none flex flex-wrap gap-x-4 gap-y-1 text-sm text-[var(--muted)]">
+        {contacts.map((c) => (
+          <li key={c.id}>
+            {c.label} · {c.state}
+          </li>
+        ))}
+      </ul>
+      <p className="m-0 text-xs text-[var(--muted)] leading-relaxed">
+        Dernières mesures reçues. Le dégradé estime {humidity ? "l’humidité relative intérieure" : "la température intérieure"} selon la
+        distance aux sondes en passant par les ouvertures du plan. Les portes intérieures sont supposées ouvertes. Une ouverture côté
+        terrasse laisse contribuer la sonde extérieure. La porte d’entrée donne sur le palier, sans sonde.
+      </p>
+      <ol className="m-0 pl-5 text-sm">
+        {samples.map((s) => (
+          <li key={s.id}>
+            {s.label} · {s.room?.name || "Hors contour"} · {s.t.toLocaleString("fr-FR")} {unit}
+          </li>
+        ))}
+      </ol>
+      {!samples.length && <p className="m-0 text-sm text-[var(--muted)]">Aucune mesure positionnée disponible.</p>}
+    </section>
+  );
+}

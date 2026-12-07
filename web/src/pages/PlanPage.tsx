@@ -2,7 +2,8 @@ import { useMemo, useRef, useState } from "react";
 import { api, type ConfigItem } from "../lib/api";
 import { roleLabels } from "../lib/profiles";
 import { useHomeData } from "../hooks/useHomeData";
-import { Btn, Card, Field, Input, Muted, PageTitle, Select } from "../ui/primitives";
+import { ThermalPlan } from "./ThermalPlan";
+import { Btn, Card, Field, Input, Muted, PageTitle, Seg, Select } from "../ui/primitives";
 
 const roleOptions = Object.entries(roleLabels);
 
@@ -15,6 +16,8 @@ export function PlanPage() {
   const [placing, setPlacing] = useState(false);
   const [msg, setMsg] = useState("");
   const [draftRoom, setDraftRoom] = useState<{ name: string; points: number[][] } | null>(null);
+  const [metric, setMetric] = useState<"temperature" | "humidity">("temperature");
+  const [editPlan, setEditPlan] = useState(false);
 
   const devices = data.devices;
   const selectedDevice = deviceId || devices[0]?.id || "";
@@ -101,125 +104,148 @@ export function PlanPage() {
   return (
     <div>
       <PageTitle title="Maison" />
-      <Muted>{msg || "Touchez le plan pour placer un appareil."}</Muted>
-      <div className="grid gap-4 mt-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.7fr)]">
-        <Card className="p-3">
-          <svg
-            ref={svgRef}
-            viewBox="0 0 100 80.2"
-            className={`w-full aspect-[100/80.2] bg-[#1d141f] rounded-xl border border-dashed border-[#9a6377] touch-none ${placing || draftRoom ? "cursor-crosshair" : ""}`}
-            role="img"
-            aria-label="Plan de l’appartement"
-            onPointerDown={(e) => {
-              const p = svgPoint(e);
-              if (!p) return;
-              if (draftRoom) {
-                setDraftRoom({ ...draftRoom, points: [...draftRoom.points, [p.x, p.y]] });
-                return;
-              }
-              if (placing) void placeAt(p.x, p.y);
-            }}
-          >
-            <image href="/apartment-trace.svg" x="0" y="0" width="100" height="80.2" opacity="0.35" />
-            {roomPolygons.map((r) => (
-              <polygon
-                key={r.id}
-                points={r.points.map((p) => p.join(",")).join(" ")}
-                className="fill-[#c53e5a14] stroke-[#b75269] hover:fill-[#c53e5a30]"
-                strokeWidth={0.22}
-              />
-            ))}
-            {draftRoom?.points.length
-              ? draftRoom.points.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={0.7} className="fill-[#ffd480]" />)
-              : null}
-            {pins.map((pin) => (
-              <g key={pin.id} transform={`translate(${pin.x},${pin.y})`}>
-                <circle r={1.4} className="fill-[#ad354c] stroke-[#fff7f8]" strokeWidth={0.28} />
-                <title>{pin.name}</title>
-              </g>
-            ))}
-          </svg>
-        </Card>
-        <div className="grid gap-3 min-w-0">
-          <Card>
-            <h3 className="mt-0">Placer un appareil</h3>
-            <Field label="Appareil">
-              <Select value={selectedDevice} onChange={(e) => setDeviceId(e.target.value)}>
-                {devices.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Type">
-              <Select value={role} onChange={(e) => setRole(e.target.value)}>
-                {roleOptions.map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Pièce (si hors contour)">
-              <Select value={roomId} onChange={(e) => setRoomId(e.target.value)}>
-                <option value="">—</option>
-                {data.rooms.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {String(r.data.name)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <Btn onClick={() => setPlacing(true)}>{placing ? "Touchez le plan…" : "Choisir l’emplacement"}</Btn>
-              {placing ? (
-                <Btn variant="ghost" onClick={() => setPlacing(false)}>
-                  Annuler
-                </Btn>
-              ) : null}
-            </div>
-          </Card>
-          <Card>
-            <h3 className="mt-0">Équipements</h3>
-            <div className="grid gap-2">
-              {pins.map((p) => (
-                <div key={p.id} className="flex justify-between gap-2 items-center text-sm">
-                  <span className="min-w-0 break-words">
-                    {p.name} · {roleLabels[p.role] || p.role}
-                  </span>
-                  <Btn variant="danger" className="min-h-9 px-2 text-sm" onClick={() => removeAssignment(p.id)}>
-                    Retirer
-                  </Btn>
-                </div>
-              ))}
-              {!pins.length ? <Muted>Aucun placement</Muted> : null}
-            </div>
-          </Card>
-          <Card>
-            <h3 className="mt-0">Nouvelle pièce</h3>
-            {!draftRoom ? (
-              <Btn onClick={() => setDraftRoom({ name: "", points: [] })}>Tracer</Btn>
-            ) : (
-              <>
-                <Field label="Nom">
-                  <Input value={draftRoom.name} onChange={(e) => setDraftRoom({ ...draftRoom, name: e.target.value })} placeholder="Salon" />
-                </Field>
-                <Muted>{draftRoom.points.length} points (min. 3)</Muted>
-                <div className="flex flex-wrap gap-2 mt-2">
-                  <Btn onClick={saveRoom} disabled={draftRoom.points.length < 3 || !draftRoom.name.trim()}>
-                    Enregistrer
-                  </Btn>
-                  <Btn variant="ghost" onClick={() => setDraftRoom(null)}>
-                    Effacer
-                  </Btn>
-                </div>
-              </>
-            )}
-          </Card>
-          <RoomsList rooms={data.rooms} onChanged={data.refresh} />
-        </div>
+      <Muted>{msg || "Carte thermique des pièces · basculez pour placer un appareil."}</Muted>
+
+      <div className="mt-3 flex flex-wrap gap-2 items-center">
+        <Seg
+          value={metric}
+          onChange={(id) => setMetric(id as "temperature" | "humidity")}
+          options={[
+            { id: "temperature", label: "Température" },
+            { id: "humidity", label: "Humidité" },
+          ]}
+        />
+        <Btn variant={editPlan ? "primary" : "ghost"} onClick={() => setEditPlan((v) => !v)}>
+          {editPlan ? "Masquer l’édition" : "Éditer le plan"}
+        </Btn>
       </div>
+
+      <div className="mt-4">
+        <Card className="p-3">
+          <ThermalPlan rooms={roomPolygons} pins={pins} devices={devices} metric={metric} />
+        </Card>
+      </div>
+
+      {editPlan ? (
+        <div className="grid gap-4 mt-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.7fr)]">
+          <Card className="p-3">
+            <svg
+              ref={svgRef}
+              viewBox="0 0 100 80.2"
+              className={`w-full aspect-[100/80.2] bg-[#1d141f] rounded-xl border border-dashed border-[#9a6377] touch-none ${placing || draftRoom ? "cursor-crosshair" : ""}`}
+              role="img"
+              aria-label="Plan de l’appartement — édition"
+              onPointerDown={(e) => {
+                const p = svgPoint(e);
+                if (!p) return;
+                if (draftRoom) {
+                  setDraftRoom({ ...draftRoom, points: [...draftRoom.points, [p.x, p.y]] });
+                  return;
+                }
+                if (placing) void placeAt(p.x, p.y);
+              }}
+            >
+              <image href="/apartment-trace.svg" x="0" y="0" width="100" height="80.2" opacity="0.35" />
+              {roomPolygons.map((r) => (
+                <polygon
+                  key={r.id}
+                  points={r.points.map((p) => p.join(",")).join(" ")}
+                  className="fill-[#c53e5a14] stroke-[#b75269] hover:fill-[#c53e5a30]"
+                  strokeWidth={0.22}
+                />
+              ))}
+              {draftRoom?.points.length
+                ? draftRoom.points.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={0.7} className="fill-[#ffd480]" />)
+                : null}
+              {pins.map((pin) => (
+                <g key={pin.id} transform={`translate(${pin.x},${pin.y})`}>
+                  <circle r={1.4} className="fill-[#ad354c] stroke-[#fff7f8]" strokeWidth={0.28} />
+                  <title>{pin.name}</title>
+                </g>
+              ))}
+            </svg>
+          </Card>
+          <div className="grid gap-3 min-w-0">
+            <Card>
+              <h3 className="mt-0">Placer un appareil</h3>
+              <Field label="Appareil">
+                <Select value={selectedDevice} onChange={(e) => setDeviceId(e.target.value)}>
+                  {devices.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Type">
+                <Select value={role} onChange={(e) => setRole(e.target.value)}>
+                  {roleOptions.map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Pièce (si hors contour)">
+                <Select value={roomId} onChange={(e) => setRoomId(e.target.value)}>
+                  <option value="">—</option>
+                  {data.rooms.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {String(r.data.name)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <div className="flex flex-wrap gap-2">
+                <Btn onClick={() => setPlacing(true)}>{placing ? "Touchez le plan…" : "Choisir l’emplacement"}</Btn>
+                {placing ? (
+                  <Btn variant="ghost" onClick={() => setPlacing(false)}>
+                    Annuler
+                  </Btn>
+                ) : null}
+              </div>
+            </Card>
+            <Card>
+              <h3 className="mt-0">Équipements placés</h3>
+              <div className="grid gap-2">
+                {pins.map((p) => (
+                  <div key={p.id} className="flex justify-between gap-2 items-center text-sm">
+                    <span className="min-w-0 break-words">
+                      {p.name} · {roleLabels[p.role] || p.role}
+                    </span>
+                    <Btn variant="danger" className="min-h-9 px-2 text-sm" onClick={() => removeAssignment(p.id)}>
+                      Retirer
+                    </Btn>
+                  </div>
+                ))}
+                {!pins.length ? <Muted>Aucun placement</Muted> : null}
+              </div>
+            </Card>
+            <Card>
+              <h3 className="mt-0">Nouvelle pièce</h3>
+              {!draftRoom ? (
+                <Btn onClick={() => setDraftRoom({ name: "", points: [] })}>Tracer</Btn>
+              ) : (
+                <>
+                  <Field label="Nom">
+                    <Input value={draftRoom.name} onChange={(e) => setDraftRoom({ ...draftRoom, name: e.target.value })} placeholder="Salon" />
+                  </Field>
+                  <Muted>{draftRoom.points.length} points (min. 3)</Muted>
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    <Btn onClick={saveRoom} disabled={draftRoom.points.length < 3 || !draftRoom.name.trim()}>
+                      Enregistrer
+                    </Btn>
+                    <Btn variant="ghost" onClick={() => setDraftRoom(null)}>
+                      Effacer
+                    </Btn>
+                  </div>
+                </>
+              )}
+            </Card>
+            <RoomsList rooms={data.rooms} onChanged={data.refresh} />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
