@@ -3,6 +3,7 @@ import { Link, Route, Routes } from "react-router-dom";
 import { api, type Device } from "../lib/api";
 import { useHomeData } from "../hooks/useHomeData";
 import { isMetricDevice, metricProperties, metricUnit, propertyLabel } from "../lib/profiles";
+import { climateCutoffLabel, ignoresClimate, parseClimatePolicy } from "../lib/climatePolicy";
 import { Btn, Card, Field, Input, Muted, PageTitle, Select } from "../ui/primitives";
 
 function Back() {
@@ -58,7 +59,8 @@ export function PlusRoutes() {
 }
 
 function MetricsPage() {
-  const { devices } = useHomeData();
+  const { devices, configs } = useHomeData();
+  const climate = useMemo(() => parseClimatePolicy(configs || []), [configs]);
   const sensors = useMemo(() => devices.filter(isMetricDevice), [devices]);
   const [deviceId, setDeviceId] = useState("");
   const [property, setProperty] = useState("");
@@ -68,6 +70,7 @@ function MetricsPage() {
   const selectedDevice = sensors.find((d) => d.id === selected) || null;
   const props = selectedDevice ? metricProperties(selectedDevice) : [];
   const activeProperty = property && props.includes(property) ? property : props[0] || "";
+  const cutoffLabel = selected ? climateCutoffLabel(climate, selected) : null;
 
   useEffect(() => {
     if (!deviceId && sensors[0]?.id) setDeviceId(sensors[0].id);
@@ -93,8 +96,9 @@ function MetricsPage() {
   const points = useMemo(() => {
     return rows
       .map((r) => ({ t: Date.parse(r.bucketStart), v: r.lastValue ?? r.maxValue ?? r.minValue }))
-      .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v as number)) as { t: number; v: number }[];
-  }, [rows]);
+      .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v as number))
+      .filter((p) => !ignoresClimate(climate, selected, activeProperty, p.t)) as { t: number; v: number }[];
+  }, [rows, climate, selected, activeProperty]);
 
   const max = Math.max(...points.map((p) => p.v), 1);
   const min = Math.min(...points.map((p) => p.v), 0);
@@ -149,6 +153,9 @@ function MetricsPage() {
             <p className="mt-3 mb-1 text-sm text-[var(--muted)]">
               {propertyLabel(activeProperty)}
               {unit ? ` · ${unit}` : ""}
+              {cutoffLabel && (activeProperty === "temperature" || activeProperty === "humidity")
+                ? ` · après ${cutoffLabel}, ces valeurs sont ignorées pour la maison`
+                : ""}
             </p>
             <div className="mt-1 h-56 rounded-xl border border-[var(--line)] bg-[#1a1218] p-2 overflow-hidden">
               <svg viewBox="0 0 100 40" className="w-full h-full">

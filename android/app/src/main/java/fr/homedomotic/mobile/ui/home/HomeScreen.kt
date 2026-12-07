@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.homedomotic.mobile.ClimatePolicy
 import fr.homedomotic.mobile.ConfigDocument
 import fr.homedomotic.mobile.Device
 import fr.homedomotic.mobile.MobileController
@@ -52,7 +53,10 @@ fun buildRoomSections(state: MobileState): List<RoomSection> {
         val role = assignment?.data?.optString("role")?.ifBlank { null }
         if (role == "remote") return@forEach
         val roomId = assignment?.data?.optString("roomId")?.takeIf { id -> rooms.any { it.id == id } }
-        val profile = DeviceProfile.resolve(device, role, assignment?.data?.optString("coverPositionScale") == "closure")
+        val profile = ClimatePolicy.stripLiveClimate(
+            DeviceProfile.resolve(device, role, assignment?.data?.optString("coverPositionScale") == "closure"),
+            state.config
+        )
         if (profile.hideFromHome) return@forEach
         grouped.getOrPut(roomId) { mutableListOf() }.add(device to profile)
     }
@@ -92,6 +96,9 @@ fun HomeScreen(
         Text("Données enregistrées sur ce téléphone", fontWeight = FontWeight.SemiBold)
         Text("Reconnectez-vous pour actualiser et piloter les appareils.", color = Soft)
         Button(onClick = onReconnect) { Text("Se reconnecter") }
+    }
+    state.liveRun?.let { progress ->
+        fr.homedomotic.mobile.LiveRunPanel(progress = progress, onDismiss = { controller.clearLiveRun() })
     }
 
     if (pinned.isNotEmpty()) {

@@ -5,6 +5,7 @@ import {
   parseSensorHeights,
   type SensorHeightsSettings,
 } from "../lib/sensorHeights";
+import { ignoresClimate, parseClimatePolicy } from "../lib/climatePolicy";
 import floorPlan from "../assets/maison.svg";
 import { useMemo, useRef, useState } from "react";
 import { parseState, type ConfigItem, type Device } from "../lib/api";
@@ -100,6 +101,7 @@ export function ThermalPlan({
 }) {
   void _hideLegend;
   const heightSettings = heightSettingsProp || (configs ? parseSensorHeights(configs) : null);
+  const climatePolicy = useMemo(() => (configs ? parseClimatePolicy(configs) : { exclusions: [] }), [configs]);
   const pinNames = useMemo(() => new Map(pins.map((p) => [p.deviceId, p.name])), [pins]);
   const rawSource = devicesOverride || devices;
   const source = useMemo(() => {
@@ -119,6 +121,7 @@ export function ThermalPlan({
   const samples = useMemo(() => pins.flatMap(p => {
     const device = source.find(d => d.id === p.deviceId);
     if (!device) return [];
+    if (ignoresClimate(climatePolicy, p.deviceId, metric)) return [];
     const st = parseState(device);
     const t = st[metric];
     if (typeof t !== "number" || !Number.isFinite(t) || (humidity && (t < 0 || t > 100))) return [];
@@ -132,7 +135,7 @@ export function ThermalPlan({
       room,
       label: p.name === "Capteur Salon" ? "Cuisine · Capteur Salon" : p.name,
     }];
-  }),[pins,source,rooms,metric,humidity]);
+  }),[pins,source,rooms,metric,humidity,climatePolicy]);
   const indoor = useMemo(() => samples.filter(s => s.room && s.room.name !== "Terrasse"), [samples]);
   const outside = samples.find(s => s.room?.name === "Terrasse");
   const values = indoor.map(s => s.t);

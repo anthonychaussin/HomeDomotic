@@ -52,6 +52,9 @@ fun ScenarioScreen(state: MobileState, controller: MobileController, advanced: (
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Scénarios", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        state.liveRun?.let { progress ->
+            LiveRunPanel(progress = progress, onDismiss = { controller.clearLiveRun() })
+        }
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },

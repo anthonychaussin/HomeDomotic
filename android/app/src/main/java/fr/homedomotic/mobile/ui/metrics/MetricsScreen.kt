@@ -28,6 +28,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.homedomotic.mobile.ClimatePolicy
 import fr.homedomotic.mobile.MetricHour
 import fr.homedomotic.mobile.MobileController
 import fr.homedomotic.mobile.MobileState
@@ -107,7 +108,16 @@ fun MetricsScreen(state: MobileState, controller: MobileController) {
         }
     }
     val rows = if (state.metricDevice == deviceId && state.metricRange == range)
-        state.metricHours.filter { it.property == property }.sortedBy { it.bucketStart } else emptyList()
+        state.metricHours.filter { it.property == property }
+            .filter { row ->
+                if (property != "temperature" && property != "humidity") true
+                else !ClimatePolicy.ignoresTemperatureHumidity(
+                    state.config,
+                    deviceId ?: "",
+                    row.bucketStart.toEpochMilli()
+                )
+            }
+            .sortedBy { it.bucketStart } else emptyList()
     val roomId = state.config.firstOrNull {
         it.kind == "assignment" && !it.deleted && it.data.optString("deviceId") == deviceId
     }?.data?.optString("roomId")

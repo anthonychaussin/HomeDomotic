@@ -21,6 +21,7 @@ import {
   parseSensorHeights,
   type SensorHeightsSettings,
 } from "../lib/sensorHeights";
+import { ignoresClimate, parseClimatePolicy, type ClimatePolicySettings } from "../lib/climatePolicy";
 import { EVOLUTION_MINUTES_PER_SEC } from "../lib/evolutionHeat";
 import { ThermalPlan, contactLocations } from "./ThermalPlan";
 
@@ -62,16 +63,23 @@ function labelExact(ms: number) {
   });
 }
 
-function applyBags(base: Device[], bags: Map<string, Record<string, number | boolean | string>>): Device[] {
+function applyBags(
+  base: Device[],
+  bags: Map<string, Record<string, number | boolean | string>>,
+  atMs: number,
+  climate: ClimatePolicySettings
+): Device[] {
   return base.map((d) => {
     const live = parseState(d);
     const cleaned: Record<string, unknown> = { ...live };
     for (const key of TIMELINE_PROPS) delete cleaned[key];
     const bag = bags.get(d.id);
-    const state = bag ? { ...cleaned, ...bag } : cleaned;
+    const merged = bag ? { ...cleaned, ...bag } : cleaned;
+    if (ignoresClimate(climate, d.id, "temperature", atMs)) delete merged.temperature;
+    if (ignoresClimate(climate, d.id, "humidity", atMs)) delete merged.humidity;
     return {
       ...d,
-      state: JSON.stringify(state),
+      state: JSON.stringify(merged),
       stateFresh: true,
       availability: "online",
     };
@@ -80,15 +88,19 @@ function applyBags(base: Device[], bags: Map<string, Record<string, number | boo
 
 function scaleFromCorrectedBags(
   frameBags: Map<string, Record<string, number | boolean | string>>[],
+  timestamps: number[],
   metric: "temperature" | "humidity",
   deviceIds: Set<string>,
   settings: SensorHeightsSettings,
   pinNames: Map<string, string>,
-  devices: Device[]
+  devices: Device[],
+  climate: ClimatePolicySettings
 ) {
   const vals: number[] = [];
-  for (const bags of frameBags) {
+  frameBags.forEach((bags, i) => {
+    const at = timestamps[i] ?? Date.now();
     for (const id of deviceIds) {
+      if (ignoresClimate(climate, id, metric, at)) continue;
       const bag = bags.get(id);
       if (!bag) continue;
       const device = devices.find((d) => d.id === id);
@@ -101,7 +113,7 @@ function scaleFromCorrectedBags(
       const v = metric === "temperature" ? corr.temperature : corr.humidity;
       if (typeof v === "number" && Number.isFinite(v) && !(metric === "humidity" && (v < 0 || v > 100))) vals.push(v);
     }
-  }
+  });
   if (!vals.length) return null;
   const low = Math.floor(Math.min(...vals));
   const high = Math.max(low + 1, Math.ceil(Math.max(...vals)));
@@ -181,6 +193,7 @@ export function PlanEvolution({
   const chronological = assertChronological(timestamps);
 
   const heightSettings = useMemo(() => parseSensorHeights(configs), [configs]);
+  const climatePolicy = useMemo(() => parseClimatePolicy(configs), [configs]);
   const pinNames = useMemo(() => new Map(pins.map((p) => [p.deviceId, p.name])), [pins]);
   const isOutdoorPin = (p: Pin) => /terrasse|extérieur|exterieur|\bext\b/i.test(p.name);
 
@@ -208,13 +221,13 @@ export function PlanEvolution({
   }, [timestamps, series, chronological]);
 
   const scaleIndoor = useMemo(
-    () => scaleFromCorrectedBags(frameBags, metric, indoorDeviceIds, heightSettings, pinNames, devices),
-    [frameBags, metric, indoorDeviceIds, heightSettings, pinNames, devices]
+    () => scaleFromCorrectedBags(frameBags, timestamps, metric, indoorDeviceIds, heightSettings, pinNames, devices, climatePolicy),
+    [frameBags, timestamps, metric, indoorDeviceIds, heightSettings, pinNames, devices, climatePolicy]
   );
   const scaleWithTerrace = useMemo(() => {
     const ids = new Set([...indoorDeviceIds, ...terraceDeviceIds]);
-    return scaleFromCorrectedBags(frameBags, metric, ids, heightSettings, pinNames, devices);
-  }, [frameBags, metric, indoorDeviceIds, terraceDeviceIds, heightSettings, pinNames, devices]);
+    return scaleFromCorrectedBags(frameBags, timestamps, metric, ids, heightSettings, pinNames, devices, climatePolicy);
+  }, [frameBags, timestamps, metric, indoorDeviceIds, terraceDeviceIds, heightSettings, pinNames, devices, climatePolicy]);
 
   useEffect(() => {
     setIndex(0);
@@ -261,7 +274,8 @@ export function PlanEvolution({
   }, [playing, timestamps.length]);
 
   const bags = frameBags[index] || new Map();
-  const override = useMemo(() => applyBags(devices, bags), [devices, bags]);
+  const atMs = timestamps[index] ?? Date.now();
+  const override = useMemo(() => applyBags(devices, bags, atMs, climatePolicy), [devices, bags, atMs, climatePolicy]);
 
   const openContacts = useMemo(() => {
     return contactLocations.filter((c) => {
@@ -360,6 +374,9 @@ export function PlanEvolution({
             </Muted>
           ) : counts ? (
             <Muted>
+              {climatePolicy.exclusions.length
+                ? `T/HR ignorés après bascule pour ${climatePolicy.exclusions.length} capteur(s) · `
+                : ""}
               Période chargée · T {counts.temperature || 0} · HR {counts.humidity || 0} · contacts {counts.contact || 0} ·
               puissance chauffage {counts.power || 0}
               {heaterDeviceIds.length ? ` (${heaterDeviceIds.length} prise)` : " (aucune prise)"}

@@ -4,6 +4,7 @@ import { api, type ConfigItem } from "../lib/api";
 import { normalizeProfile, optionsForSlot, type ApiDeviceProfile, type ScenarioSlotOption } from "../lib/deviceProfile";
 import { useHomeData } from "../hooks/useHomeData";
 import { Btn, Card, Field, Input, Muted, PageTitle, Select } from "../ui/primitives";
+import { RunProgressPanel } from "../components/RunProgressPanel";
 
 type Draft = {
   id?: string;
@@ -245,13 +246,17 @@ export function ScenariosPage() {
     }
   }
 
+  const [liveKey, setLiveKey] = useState<string | null>(null);
+
   async function runManual(id: string, editedAt?: string, name?: string) {
     try {
-      const result = await api<{ status?: string }>(`automations/${id}/run`, "POST", {
-        requestId: crypto.randomUUID(),
+      const requestId = crypto.randomUUID();
+      const result = await api<{ status?: string; eventKey?: string; runId?: string }>(`automations/${id}/run`, "POST", {
+        requestId,
         expectedEditedAt: editedAt,
       });
       const status = result?.status;
+      setLiveKey(result?.eventKey || result?.runId || `manual:${requestId}`);
       setRunMsg(
         status === "waiting"
           ? `« ${name || "Scénario"} » en attente d’un événement.`
@@ -290,6 +295,7 @@ export function ScenariosPage() {
       <PageTitle title="Scénarios">
         {runMsg ? <Muted>{runMsg}</Muted> : null}
       </PageTitle>
+      <RunProgressPanel eventKey={liveKey} active />
       {archivedCount ? (
         <label className="flex items-center gap-2 mb-3 text-sm text-[var(--muted)]">
           <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />

@@ -15,6 +15,7 @@ import { favoriteIds, favoritesDoc, seedFavoriteIds } from "../lib/favorites";
 import { useHomeData } from "../hooks/useHomeData";
 import { DeviceDetail } from "../ui/DeviceDetail";
 import { Btn, Muted, PageTitle } from "../ui/primitives";
+import { RunProgressPanel } from "../components/RunProgressPanel";
 
 export function HomePage() {
   const data = useHomeData();
@@ -150,13 +151,17 @@ export function HomePage() {
     }
   }
 
+  const [liveKey, setLiveKey] = useState<string | null>(null);
+
   async function runScenario(id: string, editedAt?: string, name?: string) {
     try {
-      const result = await api<{ status?: string }>(`automations/${id}/run`, "POST", {
-        requestId: crypto.randomUUID(),
+      const requestId = crypto.randomUUID();
+      const result = await api<{ status?: string; eventKey?: string; runId?: string }>(`automations/${id}/run`, "POST", {
+        requestId,
         expectedEditedAt: editedAt,
       });
       const status = result?.status;
+      setLiveKey(result?.eventKey || result?.runId || `manual:${requestId}`);
       flash(
         status === "waiting"
           ? `« ${name || "Scénario"} » en attente d’un événement.`
@@ -179,6 +184,7 @@ export function HomePage() {
         </Muted>
       </PageTitle>
       {data.error ? <p className="text-[var(--danger)]">{(data.error as Error).message}</p> : null}
+      <RunProgressPanel eventKey={liveKey} active />
 
       {pinned.length ? (
         <section className="mb-6">

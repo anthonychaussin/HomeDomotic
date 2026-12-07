@@ -132,4 +132,21 @@ public sealed class CurrentRoomTrackerTests
         Assert.Contains("radar ", text);
         Assert.Contains("19:41", text);
     }
+
+    [Fact]
+    public void Night_then_morning_restores_presence_lighting_gate()
+    {
+        var t = Tracker();
+        var t0 = DateTimeOffset.Parse("2026-12-07T19:00:00Z");
+        t.BeginNightHold(Chambre, "Chambre", t0);
+        Assert.True(t.State.NightHold);
+        var during = t.OnPresenceRising(Det(Sdb, "sdb", t0.AddHours(2)), false, false);
+        Assert.Contains("nuit", during.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.True(t.State.NightHold);
+        t.EndNightHold(t0.AddHours(8));
+        Assert.False(t.State.NightHold);
+        var after = t.OnPresenceRising(Det(Sdb, "sdb", t0.AddHours(8).AddMinutes(1)), false, false);
+        Assert.True(after.RoomChanged || after.After.RoomId == Sdb);
+        Assert.False(t.State.NightHold);
+    }
 }
