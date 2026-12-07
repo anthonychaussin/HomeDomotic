@@ -434,6 +434,46 @@ public sealed class Store(IConfiguration config) : IDeviceStore
         cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("limit", limit);
         await using var r = await cmd.ExecuteReaderAsync(); while (await r.ReadAsync()) result.Add(new(r.GetString(0), JsonDocument.Parse(r.GetString(1)).RootElement.Clone(), r.GetFieldValue<DateTimeOffset>(2))); return result;
     }
+    public async Task<List<MetricEventRow>> GetMetricEventsInRangeAsync(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<string> properties, int limit = 20000)
+    {
+        var result = new List<MetricEventRow>();
+        if (properties.Count == 0 || from >= to) return result;
+        await using var db = new NpgsqlConnection(Cs); await db.OpenAsync();
+        await using var cmd = new NpgsqlCommand("""
+            select device_id, property, value::text, recorded_at
+            from metric_events
+            where recorded_at >= @from and recorded_at <= @to
+              and property = any(@props)
+            order by recorded_at, device_id, property
+            limit @limit
+            """, db);
+        cmd.Parameters.AddWithValue("from", from);
+        cmd.Parameters.AddWithValue("to", to);
+        cmd.Parameters.Add(new NpgsqlParameter("props", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = properties.ToArray() });
+        cmd.Parameters.AddWithValue("limit", Math.Clamp(limit, 1, 50000));
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            double? num = null;
+            try
+            {
+                using var doc = JsonDocument.Parse(r.GetString(2));
+                var el = doc.RootElement;
+                if (el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out var d)) num = d;
+                else if (el.ValueKind == JsonValueKind.True) num = 1;
+                else if (el.ValueKind == JsonValueKind.False) num = 0;
+                else if (el.ValueKind == JsonValueKind.String && el.GetString() is { } s)
+                {
+                    if (s is "ON" or "true" or "True") num = 1;
+                    else if (s is "OFF" or "false" or "False") num = 0;
+                    else if (double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed)) num = parsed;
+                }
+            }
+            catch { /* valeur non numérique */ }
+            result.Add(new(r.GetString(0), r.GetString(1), num, r.GetFieldValue<DateTimeOffset>(3)));
+        }
+        return result;
+    }
     public async Task PruneHistoryAsync()
     {
         await using var db = new NpgsqlConnection(Cs); await db.OpenAsync();

@@ -14,11 +14,20 @@ public sealed class InteriorDoorsConfigTests
             doors = new object[]
             {
                 new { id = "bath-entry", open = true, deviceId = (string?)null, force = false },
-                new { id = "entry-living", open = false, deviceId = "0xa4c13827bcfeffff", force = true },
                 new { id = "living-bed", open = true }
             }
         });
         ConfigValidator.Validate("interior_doors", data);
+    }
+
+    [Fact]
+    public void Interior_doors_rejects_removed_entry_living()
+    {
+        var data = JsonSerializer.SerializeToElement(new
+        {
+            doors = new[] { new { id = "entry-living", open = true } }
+        });
+        Assert.Throws<ArgumentException>(() => ConfigValidator.Validate("interior_doors", data));
     }
 
     [Fact]

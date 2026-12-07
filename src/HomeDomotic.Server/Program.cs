@@ -130,6 +130,17 @@ app.MapGet("/api/devices/{id}/linky", async (string id, DateTimeOffset since, Li
 app.MapGet("/api/devices/{id}/history", async (string id, int? hours, IDeviceStore s) => !Validation.ValidId(id) || hours is < 1 or > 8760 ? Results.BadRequest("Paramètres invalides.") : !await s.DeviceExistsAsync(id) ? Results.NotFound() : Results.Ok(await s.GetMetricHoursAsync(id, hours ?? 168)));
 app.MapGet("/api/metrics", async (int? hours, IDeviceStore s) =>
     hours is < 1 or > 8760 ? Results.BadRequest("Paramètres invalides.") : Results.Ok(await s.GetMetricHoursAsync(null, hours ?? 168)));
+app.MapGet("/api/metrics/events", async (DateTimeOffset? from, DateTimeOffset? to, IDeviceStore s) =>
+{
+    var end = to ?? DateTimeOffset.UtcNow;
+    var start = from ?? end.AddHours(-24);
+    if (start >= end) return Results.BadRequest("Fenêtre invalide.");
+    // Jusqu’à 36 h pour permettre un lookback (état contact avant la fenêtre affichée ≤ 24 h).
+    if (end - start > TimeSpan.FromHours(36.01)) return Results.BadRequest("Période trop longue.");
+    if (start < DateTimeOffset.UtcNow.AddHours(-40)) return Results.BadRequest("Fenêtre trop ancienne.");
+    string[] props = ["temperature", "humidity", "contact", "occupancy", "presence", "state", "position", "power"];
+    return Results.Ok(await s.GetMetricEventsInRangeAsync(start, end, props));
+});
 app.MapGet("/api/energy/plugs", async (int? hours, double? houseKwh, bool? stack, string? linkyId, DateTimeOffset? from, DateTimeOffset? to, IDeviceStore s) =>
 {
     if (hours is < 1 or > 8760) return Results.BadRequest("Paramètres invalides.");

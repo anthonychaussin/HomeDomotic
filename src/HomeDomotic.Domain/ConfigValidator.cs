@@ -131,7 +131,8 @@ public static class ConfigValidator
             case "interior_doors":
                 if (!data.TryGetProperty("doors", out var doorRows) || doorRows.ValueKind != JsonValueKind.Array || doorRows.GetArrayLength() > 20)
                     throw new ArgumentException("Liste de portes intérieures invalide.");
-                var knownDoors = new HashSet<string>(StringComparer.Ordinal) { "bath-entry", "entry-living", "living-bed" };
+                // entry-living retiré : ouverture permanente Entrée↔Séjour.
+                var knownDoors = new HashSet<string>(StringComparer.Ordinal) { "bath-entry", "living-bed" };
                 foreach (var row in doorRows.EnumerateArray())
                 {
                     if (row.ValueKind != JsonValueKind.Object) throw new ArgumentException("Porte intérieure invalide.");

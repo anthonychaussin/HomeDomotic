@@ -2,8 +2,8 @@
 type Zone = "bath" | "entry" | "living" | "bedNorth" | "bedSouth";
 export type Point = { x: number; y: number };
 
-/** Portes intérieures pilotables (hors passage L de la chambre, toujours ouvert). */
-export type InteriorDoorId = "bath-entry" | "entry-living" | "living-bed";
+/** Portes intérieures pilotables. Entrée↔Séjour et le L chambre = toujours ouverts. */
+export type InteriorDoorId = "bath-entry" | "living-bed";
 
 export const INTERIOR_DOORS: {
   id: InteriorDoorId;
@@ -13,9 +13,11 @@ export const INTERIOR_DOORS: {
   y: number;
 }[] = [
   { id: "bath-entry", label: "Porte salle de bains", between: "Salle de bains ↔ Entrée", x: 32, y: 26 },
-  { id: "entry-living", label: "Porte séjour", between: "Entrée ↔ Séjour", x: 32.5, y: 40 },
   { id: "living-bed", label: "Porte chambre", between: "Séjour ↔ Chambre", x: 61, y: 40 },
 ];
+
+/** Ancienne clé retirée (ouverture permanente) — nettoyée à la sauvegarde. */
+export const REMOVED_INTERIOR_DOOR_IDS = ["entry-living"] as const;
 
 function zoneAt({ x, y }: Point): Zone | undefined {
   if (x < 18 || y < 5 || x >= 78 || y >= 70) return;
@@ -30,9 +32,9 @@ function opening(y: number, left: number, right: number, zones: Zone[], doorId: 
   for (let x = left; x <= right; x++) portals.push({ x, y, zones, doorId });
 }
 
-// Open spans in maison.svg. The last span is inside the L-shaped bedroom (always open).
+// Open spans in maison.svg. Entrée↔Séjour et L chambre : toujours ouverts (doorId null).
 opening(26, 29, 35, ["bath", "entry"], "bath-entry");
-opening(40, 29, 36, ["entry", "living"], "entry-living");
+opening(40, 29, 36, ["entry", "living"], null);
 opening(40, 58, 64, ["living", "bedSouth"], "living-bed");
 opening(26, 47, 78, ["bedNorth", "bedSouth"], null);
 
