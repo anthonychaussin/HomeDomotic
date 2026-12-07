@@ -200,6 +200,9 @@ public static class ConfigValidator
                     if (prop.Value.TryGetProperty("note", out var note) &&
                         (note.ValueKind != JsonValueKind.String || (note.GetString()?.Length ?? 0) > 200))
                         throw new ArgumentException("Note d’exclusion trop longue.");
+                    if (prop.Value.TryGetProperty("hideFromHealth", out var hide) &&
+                        hide.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        throw new ArgumentException("hideFromHealth doit être un booléen.");
                 }
                 break;
             default: throw new ArgumentException("Type de configuration inconnu.");

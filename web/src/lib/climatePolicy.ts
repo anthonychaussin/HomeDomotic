@@ -8,6 +8,8 @@ export type ClimateExclusion = {
   /** ISO instant — historique avant cette date reste utilisable. */
   since: string;
   note?: string;
+  /** Exclut des alertes Santé (offline…) tout en gardant l’enregistrement DB. */
+  hideFromHealth?: boolean;
 };
 
 export type ClimatePolicySettings = {
@@ -36,6 +38,7 @@ export function parseClimatePolicy(configs: ConfigItem[]): ClimatePolicySettings
         properties: properties.length ? properties : ["temperature", "humidity"],
         since,
         note: typeof row.note === "string" ? row.note : undefined,
+        hideFromHealth: row.hideFromHealth === true,
       });
     }
   }
@@ -43,12 +46,16 @@ export function parseClimatePolicy(configs: ConfigItem[]): ClimatePolicySettings
 }
 
 export function serializeClimatePolicy(settings: ClimatePolicySettings) {
-  const ignoreTemperatureHumidity: Record<string, { since: string; properties: string[]; note?: string }> = {};
+  const ignoreTemperatureHumidity: Record<
+    string,
+    { since: string; properties: string[]; note?: string; hideFromHealth?: boolean }
+  > = {};
   for (const ex of settings.exclusions) {
     ignoreTemperatureHumidity[ex.deviceId] = {
       since: ex.since,
       properties: [...ex.properties],
       ...(ex.note ? { note: ex.note } : {}),
+      ...(ex.hideFromHealth ? { hideFromHealth: true } : {}),
     };
   }
   return { ignoreTemperatureHumidity };

@@ -602,6 +602,12 @@ function ClimatePolicyEditor({
   async function save() {
     const exclusions: ClimateExclusion[] = [];
     const nowIso = new Date().toISOString();
+    const pinIds = new Set(climatePins.map((p) => p.deviceId));
+    // Préserver les exclusions hors pastilles (ex. TH Étalonnage hideFromHealth).
+    for (const previous of settings.exclusions) {
+      if (pinIds.has(previous.deviceId)) continue;
+      exclusions.push({ ...previous });
+    }
     for (const p of climatePins) {
       if (!ignored[p.deviceId]) continue;
       const previous = settings.exclusions.find((e) => e.deviceId === p.deviceId);
@@ -610,6 +616,7 @@ function ClimatePolicyEditor({
         properties: ["temperature", "humidity"],
         since: previous?.since || nowIso,
         note: previous?.note || `T/HR ignorés pour ${p.name}`,
+        ...(previous?.hideFromHealth ? { hideFromHealth: true } : {}),
       });
     }
     const body = { kind: "climate_policy", data: serializeClimatePolicy({ exclusions }) };

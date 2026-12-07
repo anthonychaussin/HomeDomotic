@@ -11,7 +11,12 @@ public static class ClimatePolicy
 {
     public const string ConfigKind = "climate_policy";
 
-    public sealed record Exclusion(string DeviceId, IReadOnlyList<string> Properties, DateTimeOffset Since, string? Note);
+    public sealed record Exclusion(
+        string DeviceId,
+        IReadOnlyList<string> Properties,
+        DateTimeOffset Since,
+        string? Note,
+        bool HideFromHealth = false);
 
     public sealed record Document(IReadOnlyList<Exclusion> Exclusions);
 
@@ -43,7 +48,9 @@ public static class ClimatePolicy
             string? note = prop.Value.TryGetProperty("note", out var n) && n.ValueKind == JsonValueKind.String
                 ? n.GetString()
                 : null;
-            list.Add(new Exclusion(prop.Name, properties, since, note));
+            var hideFromHealth = prop.Value.TryGetProperty("hideFromHealth", out var hide) &&
+                                 hide.ValueKind is JsonValueKind.True;
+            list.Add(new Exclusion(prop.Name, properties, since, note, hideFromHealth));
         }
         return new Document(list);
     }
@@ -62,4 +69,15 @@ public static class ClimatePolicy
 
     public static bool IgnoresLive(Document doc, string deviceId, string property) =>
         Ignores(doc, deviceId, property, DateTimeOffset.UtcNow);
+
+    /// <summary>Capteurs d’étalonnage / exclus Santé (offline, etc.) mais toujours enregistrés en DB.</summary>
+    public static bool HidesFromHealth(Document doc, string deviceId)
+    {
+        foreach (var ex in doc.Exclusions)
+        {
+            if (string.Equals(ex.DeviceId, deviceId, StringComparison.Ordinal) && ex.HideFromHealth)
+                return true;
+        }
+        return false;
+    }
 }

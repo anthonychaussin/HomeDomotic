@@ -198,7 +198,9 @@ app.MapGet("/api/decisions", async (int? limit, IConfigStore s) => Results.Ok(aw
 app.MapGet("/api/health/devices", async (IDeviceStore store, IConfigStore configs, CurrentRoomService currentRoom) =>
 {
     var devices = await store.GetDevicesAsync();
-    var offline = devices.Where(d => d.Availability == "offline")
+    var climateItem = (await configs.ListAsync(ClimatePolicy.ConfigKind)).FirstOrDefault();
+    var climateDoc = climateItem is null ? new ClimatePolicy.Document([]) : ClimatePolicy.Parse(climateItem.Data);
+    var offline = devices.Where(d => d.Availability == "offline" && !ClimatePolicy.HidesFromHealth(climateDoc, d.Id))
         .Select(d => new { d.Id, name = d.Name, d.Availability, d.UpdatedAt })
         .OrderBy(d => d.name)
         .ToList();
