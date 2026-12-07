@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Configure TH Étalonnage after Zigbee pairing (Pi).
+"""Configure TH Mobile as calibration sensor after Zigbee pairing (Pi).
 
 Usage:
   python3 /tmp/_configure-etalonnage.py              # auto-detect newest unpaired T/H
   python3 /tmp/_configure-etalonnage.py 0xDEADBEEF   # explicit ieee/id
 
 Effects:
-  - custom_name = "TH Étalonnage"
+  - custom_name = "TH Mobile" (keep Anthony's name)
   - sensor_heights = 2.1 m (210 cm, same as Capteur Salon 4en1)
   - climate_policy ignore T/HR + hideFromHealth (no map/Evolution/averages/scenarios/Santé)
   - NO room assignment / plan pin created (metrics still recorded in DB)
@@ -19,7 +19,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone, timedelta
 
-NAME = "TH Étalonnage"
+NAME = "TH Mobile"
 HEIGHT_M = 2.1
 FOUR = "0xb0c7defffe53f51e"
 BERLIN = timezone(timedelta(hours=1))
@@ -66,12 +66,12 @@ def detect_new_device() -> str | None:
         did, custom, name, model, _upd = line.split("|", 4)
         if did in known:
             continue
-        if custom == NAME:
+        if custom == NAME or "mobile" in custom.lower():
             return did
         # Prefer Sonoff TH-like newly appeared
         if "SNZB-02" in (model or "") or "temperature" in (name or "").lower() or not custom:
-            # skip outdoor/named TH*
-            if custom.startswith("TH ") and custom != NAME:
+            # skip outdoor/named TH* (keep TH Mobile)
+            if custom.startswith("TH ") and custom != NAME and "mobile" not in custom.lower():
                 continue
             return did
     return None
@@ -121,7 +121,7 @@ def main() -> None:
     ignore[device_id] = {
         "since": since,
         "properties": ["temperature", "humidity"],
-        "note": "TH Étalonnage — hors carte/Évolution/moyennes/scénarios/Santé ; données DB OK",
+        "note": "TH Mobile — étalonnage hors carte/Évolution/moyennes/scénarios/Santé ; données DB OK",
         "hideFromHealth": True,
     }
     cpayload = json.dumps(cdoc).replace("'", "''")

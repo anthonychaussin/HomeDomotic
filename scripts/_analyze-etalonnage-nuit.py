@@ -64,7 +64,8 @@ def find_etalon_id(heights: dict) -> str | None:
         if not line.strip():
             continue
         did, name = line.split("|", 1)
-        if "étalonnage" in name.lower() or "etalonnage" in name.lower():
+        low = name.lower()
+        if "mobile" in low or "étalonnage" in low or "etalonnage" in low:
             return did
     # climate_policy hideFromHealth
     raw = psql(
@@ -108,7 +109,7 @@ def main():
     print(f"h_ref={href} m  G_code={g_cur} °C/m (NON modifié)")
     print(f"4en1={FOUR}  Cuisine={CUIS}  étalon={etalon}")
     if not etalon:
-        print("ERROR: TH Étalonnage introuvable (nom / hideFromHealth / h=2.1).")
+        print("ERROR: TH Mobile introuvable (nom / hideFromHealth / h=2.1).")
         raise SystemExit(2)
 
     ids = [FOUR, CUIS, etalon, SALON, SDB, ENT]
@@ -116,7 +117,7 @@ def main():
     names = {
         FOUR: "Capteur Salon 4en1",
         CUIS: "TH Cuisine",
-        etalon: "TH Étalonnage",
+        etalon: "TH Mobile",
         SALON: "TH Salon",
         SDB: "TH SDB",
         ENT: "TH Entrée",
@@ -148,7 +149,7 @@ def main():
     for b in sorted(quiet):
         if FOUR in by[b] and etalon in by[b]:
             bias_samples.append(by[b][FOUR] - by[b][etalon])
-    print("\n=== 1) Biais 4en1 vs TH Étalonnage (même h ≈ 2.1 m) ===")
+    print("\n=== 1) Biais 4en1 vs TH Mobile (même h ≈ 2.1 m) ===")
     if bias_samples:
         print(
             f"  mean(T_4en1 − T_étalon) = {mean(bias_samples):+.3f} °C  "
