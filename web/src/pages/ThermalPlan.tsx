@@ -1,9 +1,14 @@
 import { distanceFrom } from "../lib/thermalDistance";
 import type { ResolvedInteriorDoor } from "../lib/interiorDoors";
 import { openDoorIdSet } from "../lib/interiorDoors";
+import {
+  applyHeightCorrectionToDevices,
+  parseSensorHeights,
+  type SensorHeightsSettings,
+} from "../lib/sensorHeights";
 import floorPlan from "../assets/maison.svg";
 import { useMemo, useState } from "react";
-import { parseState, type Device } from "../lib/api";
+import { parseState, type ConfigItem, type Device } from "../lib/api";
 import { Btn, Muted } from "../ui/primitives";
 
 type Room = { id: string; name: string; points: number[][] };
@@ -61,6 +66,8 @@ export function ThermalPlan({
   scaleRange,
   scaleRangeIndoor,
   scaleRangeWithTerrace,
+  configs,
+  heightSettings: heightSettingsProp,
 }: {
   metric: "temperature" | "humidity";
   rooms: Room[];
@@ -82,9 +89,17 @@ export function ThermalPlan({
   scaleRangeIndoor?: { low: number; high: number };
   /** Échelle période avec terrasse (Évolution). */
   scaleRangeWithTerrace?: { low: number; high: number };
+  configs?: ConfigItem[];
+  heightSettings?: SensorHeightsSettings;
 }) {
   void _hideLegend;
-  const source = devicesOverride || devices;
+  const heightSettings = heightSettingsProp || (configs ? parseSensorHeights(configs) : null);
+  const pinNames = useMemo(() => new Map(pins.map((p) => [p.deviceId, p.name])), [pins]);
+  const rawSource = devicesOverride || devices;
+  const source = useMemo(() => {
+    if (!heightSettings) return rawSource;
+    return applyHeightCorrectionToDevices(rawSource, heightSettings, pinNames);
+  }, [rawSource, heightSettings, pinNames]);
   const humidity = metric === "humidity";
   const unit = humidity ? "%" : "°C";
   const openDoors = useMemo(() => openDoorIdSet(interiorDoors), [interiorDoors]);
@@ -98,10 +113,19 @@ export function ThermalPlan({
   const samples = useMemo(() => pins.flatMap(p => {
     const device = source.find(d => d.id === p.deviceId);
     if (!device) return [];
-    const t = parseState(device)[metric];
+    const st = parseState(device);
+    const t = st[metric];
     if (typeof t !== "number" || !Number.isFinite(t) || (humidity && (t < 0 || t > 100))) return [];
     const room = rooms.find(r => contains(r,p.x,p.y));
-    return [{...p,t,room, label:p.name === "Capteur Salon" ? "Cuisine · Capteur Salon" : p.name}];
+    const rawKey = metric === "humidity" ? "rawHumidity" : "rawTemperature";
+    const raw = st[rawKey];
+    return [{
+      ...p,
+      t,
+      raw: typeof raw === "number" ? raw : undefined,
+      room,
+      label: p.name === "Capteur Salon" ? "Cuisine · Capteur Salon" : p.name,
+    }];
   }),[pins,source,rooms,metric,humidity]);
   const indoor = useMemo(() => samples.filter(s => s.room && s.room.name !== "Terrasse"), [samples]);
   const outside = samples.find(s => s.room?.name === "Terrasse");
@@ -333,7 +357,13 @@ export function ThermalPlan({
       <ol className="m-0 pl-5 text-sm">
         {samples.map((s) => (
           <li key={s.id}>
-            {s.label} · {s.room?.name || "Hors contour"} · {s.t.toLocaleString("fr-FR")} {unit}
+            {s.label} · {s.room?.name || "Hors contour"} · {s.t.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} {unit}
+            {s.raw != null && Math.abs(s.raw - s.t) > 0.05 ? (
+              <span className="text-[var(--muted)]">
+                {" "}
+                (lu {s.raw.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} {unit})
+              </span>
+            ) : null}
           </li>
         ))}
       </ol>

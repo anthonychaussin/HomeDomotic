@@ -222,6 +222,7 @@ export function EquipmentsPage() {
             onRoleSaved={() => data.refresh()}
             onToggleFavorite={() => toggleFavorite(selected.id)}
             flash={(m, danger) => setMsg(danger ? `⚠ ${m}` : m)}
+            configs={data.configs}
           />
         </dialog>
       ) : null}

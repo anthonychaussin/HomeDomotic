@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, parseState, type Device } from "../lib/api";
+import { api, parseState, type ConfigItem, type Device } from "../lib/api";
 import { Btn, Muted, Seg } from "../ui/primitives";
 import type { ResolvedInteriorDoor } from "../lib/interiorDoors";
 import {
   assertChronological,
   bagsAtTime,
   buildMinuteTimestamps,
-  fixedScale,
   HEATER_POWER_W,
   isHeaterActiveByPower,
   seriesMap,
@@ -15,6 +14,13 @@ import {
   TIMELINE_PROPS,
   type EvolutionEvent,
 } from "../lib/evolutionTimeline";
+import {
+  correctClimateReading,
+  heightFor,
+  isOutdoorClimateSensor,
+  parseSensorHeights,
+  type SensorHeightsSettings,
+} from "../lib/sensorHeights";
 import { ThermalPlan, contactLocations } from "./ThermalPlan";
 
 type Room = { id: string; name: string; points: number[][] };
@@ -67,16 +73,48 @@ function applyBags(base: Device[], bags: Map<string, Record<string, number | boo
   });
 }
 
+function scaleFromCorrectedBags(
+  frameBags: Map<string, Record<string, number | boolean | string>>[],
+  metric: "temperature" | "humidity",
+  deviceIds: Set<string>,
+  settings: SensorHeightsSettings,
+  pinNames: Map<string, string>,
+  devices: Device[]
+) {
+  const vals: number[] = [];
+  for (const bags of frameBags) {
+    for (const id of deviceIds) {
+      const bag = bags.get(id);
+      if (!bag) continue;
+      const device = devices.find((d) => d.id === id);
+      const outdoor = isOutdoorClimateSensor(device || { id }, pinNames.get(id));
+      const t = typeof bag.temperature === "number" ? bag.temperature : null;
+      const h = typeof bag.humidity === "number" ? bag.humidity : null;
+      if (metric === "temperature" && t == null) continue;
+      if (metric === "humidity" && h == null) continue;
+      const corr = correctClimateReading(t, h, heightFor(settings, id), settings, { outdoor });
+      const v = metric === "temperature" ? corr.temperature : corr.humidity;
+      if (typeof v === "number" && Number.isFinite(v) && !(metric === "humidity" && (v < 0 || v > 100))) vals.push(v);
+    }
+  }
+  if (!vals.length) return null;
+  const low = Math.floor(Math.min(...vals));
+  const high = Math.max(low + 1, Math.ceil(Math.max(...vals)));
+  return { low, high };
+}
+
 export function PlanEvolution({
   rooms,
   pins,
   devices,
   interiorDoors = [],
+  configs = [],
 }: {
   rooms: Room[];
   pins: Pin[];
   devices: Device[];
   interiorDoors?: ResolvedInteriorDoor[];
+  configs?: ConfigItem[];
 }) {
   const [hoursPreset, setHoursPreset] = useState<(typeof HOUR_PRESETS)[number]["id"]>("3");
   const [metric, setMetric] = useState<"temperature" | "humidity">("temperature");
@@ -123,6 +161,8 @@ export function PlanEvolution({
   );
   const chronological = assertChronological(timestamps);
 
+  const heightSettings = useMemo(() => parseSensorHeights(configs), [configs]);
+  const pinNames = useMemo(() => new Map(pins.map((p) => [p.deviceId, p.name])), [pins]);
   const isOutdoorPin = (p: Pin) => /terrasse|extérieur|exterieur|\bext\b/i.test(p.name);
 
   const indoorDeviceIds = useMemo(() => {
@@ -142,20 +182,20 @@ export function PlanEvolution({
     return ids;
   }, [pins]);
 
-  const scaleIndoor = useMemo(
-    () => fixedScale(windowEvents, metric, indoorDeviceIds),
-    [windowEvents, metric, indoorDeviceIds]
-  );
-  const scaleWithTerrace = useMemo(() => {
-    const ids = new Set([...indoorDeviceIds, ...terraceDeviceIds]);
-    return fixedScale(windowEvents, metric, ids.size ? ids : undefined);
-  }, [windowEvents, metric, indoorDeviceIds, terraceDeviceIds]);
-
   const frameBags = useMemo(() => {
     if (!timestamps.length || !chronological) return [] as Map<string, Record<string, number | boolean | string>>[];
     // Fin de minute : un contact à 10:30:09 doit apparaître sur le cran « 10:30 ».
     return timestamps.map((at) => bagsAtTime(series, at + 59_999));
   }, [timestamps, series, chronological]);
+
+  const scaleIndoor = useMemo(
+    () => scaleFromCorrectedBags(frameBags, metric, indoorDeviceIds, heightSettings, pinNames, devices),
+    [frameBags, metric, indoorDeviceIds, heightSettings, pinNames, devices]
+  );
+  const scaleWithTerrace = useMemo(() => {
+    const ids = new Set([...indoorDeviceIds, ...terraceDeviceIds]);
+    return scaleFromCorrectedBags(frameBags, metric, ids, heightSettings, pinNames, devices);
+  }, [frameBags, metric, indoorDeviceIds, terraceDeviceIds, heightSettings, pinNames, devices]);
 
   useEffect(() => {
     setIndex(0);
@@ -179,6 +219,7 @@ export function PlanEvolution({
 
   const at = timestamps[index] || 0;
   const bags = frameBags[index] || new Map();
+  // Correction hauteur appliquée dans ThermalPlan (éviter double correction).
   const override = useMemo(() => applyBags(devices, bags), [devices, bags]);
 
   const openContacts = useMemo(() => {
@@ -306,6 +347,7 @@ export function PlanEvolution({
             interiorDoors={interiorDoors}
             scaleRangeIndoor={scaleIndoor || undefined}
             scaleRangeWithTerrace={scaleWithTerrace || undefined}
+            heightSettings={heightSettings}
           />
         </>
       )}

@@ -1,8 +1,19 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, parseState, type Device } from "../lib/api";
+import { api, parseState, type ConfigItem, type Device } from "../lib/api";
 import { assignmentFor, deviceSummary, resolveProfile, roleOptions, roleLabels } from "../lib/profiles";
 import { normalizeProfile, type ApiDeviceProfile } from "../lib/deviceProfile";
+import {
+  cmToMeters,
+  correctClimateReading,
+  DEFAULT_REF_HEIGHT_M,
+  heightFor,
+  isOutdoorClimateSensor,
+  metersToCm,
+  parseSensorHeights,
+  sensorHeightsDoc,
+  serializeSensorHeights,
+} from "../lib/sensorHeights";
 import { PowerScheduleEditor } from "./PowerScheduleEditor";
 import { FacetControls, MeasureList, UnsupportedList } from "./FacetControls";
 import { PlugConsumptionChart } from "./PlugConsumptionChart";
@@ -18,6 +29,7 @@ export function DeviceDetail({
   onRoleSaved,
   onToggleFavorite,
   flash,
+  configs = [],
 }: {
   device: Device;
   devices: Device[];
@@ -28,6 +40,7 @@ export function DeviceDetail({
   onRoleSaved: () => void;
   onToggleFavorite?: () => void;
   flash: (msg: string, danger?: boolean) => void;
+  configs?: ConfigItem[];
 }) {
   const cardProfile = resolveProfile(device, assignmentRole || null);
   const needsReview =
@@ -119,8 +132,17 @@ export function DeviceDetail({
         <div className="mt-4">
           <h4 className="m-0 mb-2">Mesures</h4>
           <MeasureList facets={apiProfile.measures} state={state} />
+          <CorrectedClimateHint device={device} configs={configs} state={state} />
         </div>
       ) : null}
+
+      {(typeId === "climate_sensor" ||
+        typeId === "sensor" ||
+        assignmentRole === "climate_sensor" ||
+        assignmentRole === "sensor" ||
+        typeof state.temperature === "number") && (
+        <SensorHeightField device={device} configs={configs} onSaved={onRoleSaved} flash={flash} />
+      )}
 
       {apiProfile?.controls?.length ? (
         <div className="mt-4">
@@ -156,6 +178,108 @@ export function DeviceDetail({
       <UnsupportedList items={apiProfile?.unsupportedControls} />
       <RenameForm device={device} />
     </div>
+  );
+}
+
+function CorrectedClimateHint({
+  device,
+  configs,
+  state,
+}: {
+  device: Device;
+  configs: ConfigItem[];
+  state: Record<string, unknown>;
+}) {
+  if (isOutdoorClimateSensor(device)) return null;
+  const settings = parseSensorHeights(configs);
+  const rawT = typeof state.temperature === "number" ? Number(state.temperature) : null;
+  const rawH = typeof state.humidity === "number" ? Number(state.humidity) : null;
+  if (rawT == null) return null;
+  const corr = correctClimateReading(rawT, rawH, heightFor(settings, device.id), settings);
+  if (!corr.corrected) return null;
+  return (
+    <p className="mt-2 mb-0 text-xs text-[var(--muted)]">
+      À hauteur de référence&nbsp;: {corr.temperature!.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}&nbsp;°C
+      {corr.humidity != null
+        ? ` · ${corr.humidity.toLocaleString("fr-FR", { maximumFractionDigits: 0 })}&nbsp;%`
+        : ""}
+      {" "}
+      (lu {rawT.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}&nbsp;°C
+      {rawH != null ? ` · ${rawH.toLocaleString("fr-FR", { maximumFractionDigits: 0 })}&nbsp;%` : ""})
+    </p>
+  );
+}
+
+function SensorHeightField({
+  device,
+  configs,
+  onSaved,
+  flash,
+}: {
+  device: Device;
+  configs: ConfigItem[];
+  onSaved: () => void;
+  flash: (msg: string, danger?: boolean) => void;
+}) {
+  const settings = parseSensorHeights(configs);
+  const outdoor = isOutdoorClimateSensor(device);
+  const [cm, setCm] = useState(() => String(metersToCm(heightFor(settings, device.id))));
+  const [busy, setBusy] = useState(false);
+  if (outdoor) {
+    return (
+      <p className="mt-4 mb-0 text-sm text-[var(--muted)]">
+        Capteur extérieur · pas de correction de hauteur.
+      </p>
+    );
+  }
+  return (
+    <form
+      className="mt-4 pt-3 border-t border-[var(--line)] flex flex-wrap gap-2 items-end"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const n = Number(cm.replace(",", "."));
+        if (!Number.isFinite(n) || n < 0 || n > 500) {
+          flash("Hauteur entre 0 et 500 cm", true);
+          return;
+        }
+        const next = {
+          ...settings,
+          heights: { ...settings.heights, [device.id]: cmToMeters(n) },
+        };
+        const body = { kind: "sensor_heights", data: serializeSensorHeights(next) };
+        const doc = sensorHeightsDoc(configs);
+        setBusy(true);
+        try {
+          if (doc) await api(`config/${doc.id}`, "PUT", body);
+          else await api("config", "POST", body);
+          flash("Hauteur enregistrée");
+          onSaved();
+        } catch (err) {
+          flash(err instanceof Error ? err.message : "Enregistrement refusé", true);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <label className="flex-1 min-w-[140px] text-sm">
+        Hauteur du capteur (cm)
+        <Input
+          type="number"
+          min={0}
+          max={500}
+          step={1}
+          value={cm}
+          onChange={(e) => setCm(e.target.value)}
+          disabled={busy}
+        />
+      </label>
+      <Btn type="submit" disabled={busy}>
+        Enregistrer
+      </Btn>
+      <Muted>
+        {metersToCm(DEFAULT_REF_HEIGHT_M)}&nbsp;cm = aucune correction
+      </Muted>
+    </form>
   );
 }
 
