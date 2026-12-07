@@ -23,8 +23,15 @@ public interface IDeviceStore
     Task<List<MetricHour>> GetClosedEnvironmentHoursPendingSyncAsync();
     Task MarkEnvironmentHoursSyncedAsync(IReadOnlyList<MetricHour> hours);
     Task<List<MetricEvent>> GetMetricEventsAsync(string id, int limit = 100);
-    /// <summary>Événements multi-appareils dans une fenêtre (max ~36 h côté API).</summary>
-    Task<MetricEventsPage> GetMetricEventsInRangeAsync(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<string> properties, int limit = 50000);
+    /// <summary>Événements multi-appareils dans une fenêtre (max ~36 h côté API).
+    /// <paramref name="powerDeviceIds"/> : si non null, la propriété <c>power</c> n’est chargée que pour ces appareils
+    /// (liste vide = aucun power). Les autres propriétés restent multi-appareils.</summary>
+    Task<MetricEventsPage> GetMetricEventsInRangeAsync(
+        DateTimeOffset from,
+        DateTimeOffset to,
+        IReadOnlyList<string> properties,
+        int limit = 50000,
+        IReadOnlyList<string>? powerDeviceIds = null);
     Task PruneHistoryAsync();
     Task<bool> WasLightTurnedOnSinceAsync(string deviceId, DateTimeOffset since);
     Task<bool> CoverOverriddenSinceAsync(string deviceId, DateTimeOffset since);
