@@ -25,10 +25,16 @@ fun MoreScreen(
     onEnergy: () -> Unit,
     onActivity: () -> Unit,
     onHealth: () -> Unit,
-    onBackup: () -> Unit
+    onBackup: () -> Unit,
+    onEquipments: () -> Unit = {},
 ) {
     Heading("Plus", "Association, mesures et compte")
     DeviceJoinCard(state, controller)
+    Tile {
+        Text("Équipements", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Text("Tous les appareils, filtres et favoris Accueil.", color = Soft)
+        OutlinedButton(onClick = onEquipments, modifier = Modifier.fillMaxWidth()) { Text("Ouvrir les équipements") }
+    }
     Tile {
         Text("Énergie", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         Text("Index Tempo Linky, couleur du jour et coût estimé.", color = Soft)

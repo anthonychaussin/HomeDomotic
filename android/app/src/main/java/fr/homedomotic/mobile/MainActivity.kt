@@ -186,6 +186,9 @@ private fun HomeApp(controller: MobileController, advanced: () -> Unit) {
                             "health" -> HealthScreen(state, controller)
                             "backup" -> BackupScreen(state, controller)
                             "energy" -> EnergyScreen(state, controller)
+                            "equipments" -> fr.homedomotic.mobile.ui.equipments.EquipmentsScreen(
+                                state, controller, onOpen = { selectedDevice = it; morePage = null; tab = 0 }
+                            )
                             else -> MetricsScreen(state, controller)
                         }
                     }
@@ -234,7 +237,8 @@ private fun HomeApp(controller: MobileController, advanced: () -> Unit) {
                         onEnergy = { openMore("energy") },
                         onActivity = { openMore("activity") },
                         onHealth = { openMore("health") },
-                        onBackup = { openMore("backup") }
+                        onBackup = { openMore("backup") },
+                        onEquipments = { openMore("equipments") }
                     )
                 }
                 Spacer(Modifier.height(12.dp))

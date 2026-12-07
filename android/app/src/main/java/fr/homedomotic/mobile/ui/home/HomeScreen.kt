@@ -14,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +47,7 @@ fun buildRoomSections(state: MobileState): List<RoomSection> {
     rooms.forEach { grouped[it.id] = mutableListOf() }
     grouped[null] = mutableListOf()
     state.devices.sortedBy { it.name }.forEach { device ->
+        if (device.id !in state.favorites) return@forEach
         val assignment = byDevice[device.id]
         val role = assignment?.data?.optString("role")?.ifBlank { null }
         if (role == "remote") return@forEach
@@ -82,7 +84,10 @@ fun HomeScreen(
             !fr.homedomotic.mobile.ScenarioLabels.isArchived(it)
     }
 
-    Heading("Maison", "Pilotez vos pièces en un geste")
+    Heading("Accueil", "Vos favoris, par pièce")
+    LaunchedEffect(state.home?.id, state.devices.size, state.config.size) {
+        controller.seedFavoritesIfNeeded()
+    }
     if (needsAuth) Tile {
         Text("Données enregistrées sur ce téléphone", fontWeight = FontWeight.SemiBold)
         Text("Reconnectez-vous pour actualiser et piloter les appareils.", color = Soft)
@@ -113,8 +118,14 @@ fun HomeScreen(
     }
 
     if (sections.isEmpty()) Tile {
-        Text("Aucun appareil pour le moment.", color = Soft)
-        Text("Associez un appareil Zigbee depuis Plus, ou placez-les sur le plan.", color = Soft)
+        Text(if (state.favorites.isEmpty()) "Aucun favori" else "Aucun appareil pour le moment.", color = Soft)
+        Text(
+            if (state.favorites.isEmpty())
+                "Ajoutez une étoile sur un appareil (fiche détail) pour l’afficher ici."
+            else
+                "Associez un appareil Zigbee depuis Plus, ou placez-les sur le plan.",
+            color = Soft
+        )
         OutlinedButton(onClick = onPlan, modifier = Modifier.fillMaxWidth()) { Text("Ouvrir le plan") }
     }
 
