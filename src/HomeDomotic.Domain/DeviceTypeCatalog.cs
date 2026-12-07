@@ -85,9 +85,7 @@ public static class DeviceTypeCatalog
                 Facet("power", "Puissance", "readonly", Unit: "W"),
                 Facet("energy", "Énergie", "readonly", Unit: "kWh")
             ],
-            Settings: [
-                Facet("power_schedule", "Période d’allumage", "schedule", Write: true)
-            ],
+            Settings: LedIndicatorCatalog.SwitchSettingsFacets(),
             Stats: ["on_time_today", "energy_estimate"],
             Events: ["state_changed"],
             Scenario: [
@@ -165,7 +163,7 @@ public static class DeviceTypeCatalog
                 Facet("detection_range", "Distance", "range", Unit: "m", Minimum: 0, Maximum: 10, Step: 0.1, Write: true),
                 Facet("motion_detection_sensitivity", "Sensibilité mouvement", "range", Minimum: 0, Maximum: 10, Step: 1, Write: true),
                 Facet("static_detection_sensitivity", "Sensibilité présence", "range", Minimum: 0, Maximum: 10, Step: 1, Write: true),
-                Facet("indicator", "Voyant LED", "toggle", Write: true),
+                Facet("indicator", LedIndicatorCatalog.Label("indicator"), "toggle", Write: true),
                 Facet("anti_interference", "Anti-interférences", "toggle", Write: true)
             ],
             Stats: [],
@@ -359,8 +357,9 @@ public static class DeviceTypeCatalog
         "detection_distance" or "detection_range" => "Distance",
         "motion_detection_sensitivity" => "Sensibilité mouvement",
         "static_detection_sensitivity" => "Sensibilité présence",
-        "indicator" or "led_indicator" => "Voyant LED",
+        _ when LedIndicatorCatalog.IsLedProperty(property) => LedIndicatorCatalog.Label(property),
         "anti_interference" => "Anti-interférences",
+        "power_on_behavior" or "power_outage_memory" => "Après une coupure",
         "current_summ_delivered" => "Index total",
         "apparent_power" => "Puissance apparente",
         "rms_current" => "Courant",
@@ -625,6 +624,9 @@ public static class DeviceProfileResolver
                 step ??= capMatch.Step;
                 unit ??= capMatch.Unit;
                 values ??= capMatch.Values?.ToArray();
+                // Voyant : respecter le type Z2M (binary ON/OFF vs enum de modes).
+                if (LedIndicatorCatalog.IsLedProperty(f.Property))
+                    ui = UiForCapability(capMatch, write: f.Write);
             }
             // luminosité Zigbee 0–254 exposée en %
             if (f.Property == "brightness")
