@@ -1,27 +1,23 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type Device } from "../lib/api";
-import { assignmentFor, deviceSummary, glyphFor, resolveProfile, roleLabels } from "../lib/profiles";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, parseState, type Device } from "../lib/api";
+import { assignmentFor, glyphFor, openPercentToRoller, resolveProfile, roleLabels } from "../lib/profiles";
 import { favoriteIds, favoritesDoc, TYPE_FILTERS, typeFilterId } from "../lib/favorites";
 import { useHomeData } from "../hooks/useHomeData";
+import { DeviceDetail } from "../ui/DeviceDetail";
 import { Btn, Input, Muted, PageTitle } from "../ui/primitives";
 
 export function EquipmentsPage() {
   const data = useHomeData();
+  const qc = useQueryClient();
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [msg, setMsg] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const fav = favoriteIds(data.configs);
   const doc = favoritesDoc(data.configs);
-
-  const roomsByDevice = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const a of data.assignments) {
-      const room = data.rooms.find((r) => r.id === String(a.data.roomId || ""));
-      if (room) map.set(String(a.data.deviceId), String(room.data.name || "Pièce"));
-    }
-    return map;
-  }, [data.assignments, data.rooms]);
+  const selected = data.devices.find((d) => d.id === selectedId) || null;
 
   const grouped = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -59,6 +55,41 @@ export function EquipmentsPage() {
     return c;
   }, [data.devices, data.configs]);
 
+  function optimisticState(deviceId: string, property: string, value: unknown) {
+    qc.setQueryData<Device[]>(["devices"], (prev) => {
+      if (!prev) return prev;
+      return prev.map((d) => {
+        if (d.id !== deviceId) return d;
+        const state = { ...parseState(d), [property]: value };
+        return { ...d, state: JSON.stringify(state) };
+      });
+    });
+  }
+
+  async function send(deviceId: string, property: string, value: unknown) {
+    let wireValue = value;
+    let optimisticValue = value;
+    if (property === "position" && typeof value === "number") {
+      const role = String(assignmentFor(data.configs, deviceId)?.data.role || "");
+      const device = data.devices.find((d) => d.id === deviceId);
+      if (device) {
+        const profile = resolveProfile(device, role);
+        if (profile.kind === "cover") {
+          wireValue = value;
+          optimisticValue = openPercentToRoller(value);
+        }
+      }
+    }
+    optimisticState(deviceId, property, optimisticValue);
+    try {
+      await api("actions", "POST", { deviceId, property, value: wireValue });
+      window.setTimeout(() => data.refresh(), 900);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Commande refusée");
+      data.refresh();
+    }
+  }
+
   async function toggleFavorite(deviceId: string) {
     const next = new Set(fav);
     if (next.has(deviceId)) next.delete(deviceId);
@@ -83,12 +114,12 @@ export function EquipmentsPage() {
         </Muted>
       </PageTitle>
 
-      <label className="block mb-3 text-sm">
+      <label className="block mb-2 text-sm">
         Rechercher
         <Input className="mt-1" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom d’un appareil…" />
       </label>
 
-      <div className="flex flex-wrap gap-2 mb-5">
+      <div className="flex flex-wrap gap-1.5 mb-4">
         {TYPE_FILTERS.map((f) => {
           const n = counts[f.id] ?? 0;
           if (f.id !== "all" && n === 0) return null;
@@ -97,7 +128,7 @@ export function EquipmentsPage() {
               key={f.id}
               type="button"
               onClick={() => setFilter(f.id)}
-              className={`min-h-9 px-3 rounded-xl text-sm font-semibold border ${
+              className={`min-h-8 px-2.5 rounded-lg text-xs font-semibold border ${
                 filter === f.id
                   ? "bg-[#5a2739] text-[#ffe6eb] border-[var(--accent)]"
                   : "bg-transparent text-[var(--muted)] border-[var(--line)] hover:text-[var(--text)]"
@@ -111,38 +142,89 @@ export function EquipmentsPage() {
       </div>
 
       {grouped.map((section) => (
-        <section key={section.id} className="mb-6">
-          <h2 className="text-xl font-bold mt-0 mb-3">{section.name}</h2>
-          <div className="grid gap-2">
+        <section key={section.id} className="mb-4">
+          <h2 className="text-base font-bold mt-0 mb-2 text-[var(--muted)]">{section.name}</h2>
+          <div className="grid gap-1.5 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
             {section.devices.map((d) => {
               const role = String(assignmentFor(data.configs, d.id)?.data.role || "");
               const profile = resolveProfile(d, role);
               const starred = fav.has(d.id);
+              const offline = d.availability === "offline";
+              const typeLabel = roleLabels[role] || "Appareil";
               return (
-                <div
+                <button
                   key={d.id}
-                  className="flex items-center gap-3 p-3 rounded-2xl border border-[var(--line)] bg-gradient-to-br from-[var(--surface)] to-[#2b1b28]"
+                  type="button"
+                  onClick={() => setSelectedId(d.id)}
+                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-[var(--line)] text-left text-[var(--text)] cursor-pointer hover:border-[var(--accent)] transition-colors ${
+                    offline ? "opacity-70" : ""
+                  }`}
+                  style={{ background: "linear-gradient(to bottom right, var(--surface), #2b1b28)" }}
                 >
-                  <span className="text-xl w-8 text-center" aria-hidden>
+                  <span
+                    className="shrink-0 w-7 h-7 rounded-full grid place-items-center text-sm text-[#10151E]"
+                    style={{ background: offline ? "#5A6470" : profile.accent }}
+                    aria-hidden
+                  >
                     {glyphFor(profile.kind)}
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold truncate">{d.name}</div>
-                    <div className="text-sm text-[var(--muted)] truncate">
-                      {roleLabels[role] || deviceSummary(d, role)}
-                      {roomsByDevice.get(d.id) ? ` · ${roomsByDevice.get(d.id)}` : ""}
-                    </div>
-                  </div>
-                  <Btn variant="ghost" className="min-h-10 px-3" onClick={() => toggleFavorite(d.id)} aria-label={starred ? "Retirer des favoris" : "Ajouter aux favoris"}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold truncate leading-tight">{d.name}</span>
+                    <span className={`block text-[11px] truncate leading-snug ${offline ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}>
+                      {typeLabel}
+                      {offline ? " · hors ligne" : profile.summary ? ` · ${profile.summary}` : ""}
+                    </span>
+                  </span>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="shrink-0 min-w-8 min-h-8 grid place-items-center text-base text-[#F2C27A] rounded-lg hover:bg-[#ffffff12]"
+                    aria-label={starred ? "Retirer des favoris" : "Ajouter aux favoris"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void toggleFavorite(d.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        void toggleFavorite(d.id);
+                      }
+                    }}
+                  >
                     {starred ? "★" : "☆"}
-                  </Btn>
-                </div>
+                  </span>
+                </button>
               );
             })}
           </div>
         </section>
       ))}
       {!grouped.length ? <Muted>Aucun équipement pour ce filtre.</Muted> : null}
+
+      {selected ? (
+        <dialog
+          open
+          className="fixed inset-0 z-50 m-auto w-[min(520px,94vw)] max-h-[90vh] overflow-auto rounded-[18px] border border-[var(--line)] bg-gradient-to-br from-[var(--surface)] to-[#2b1b28] text-[var(--text)] p-0 shadow-2xl backdrop:bg-[#0a0508a6]"
+        >
+          <div className="flex justify-end p-3 pb-0">
+            <Btn variant="ghost" onClick={() => setSelectedId(null)}>
+              Fermer
+            </Btn>
+          </div>
+          <DeviceDetail
+            device={selected}
+            devices={data.devices}
+            assignment={assignmentFor(data.configs, selected.id)}
+            assignmentRole={String(assignmentFor(data.configs, selected.id)?.data.role || "")}
+            favorite={fav.has(selected.id)}
+            onAction={send}
+            onRoleSaved={() => data.refresh()}
+            onToggleFavorite={() => toggleFavorite(selected.id)}
+            flash={(m, danger) => setMsg(danger ? `⚠ ${m}` : m)}
+          />
+        </dialog>
+      ) : null}
     </div>
   );
 }
