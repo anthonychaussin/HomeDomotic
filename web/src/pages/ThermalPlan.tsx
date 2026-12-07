@@ -1,7 +1,10 @@
 import { distanceFrom } from "../lib/thermalDistance";
+import type { ResolvedInteriorDoor } from "../lib/interiorDoors";
+import { openDoorIdSet } from "../lib/interiorDoors";
 import floorPlan from "../assets/maison.svg";
 import { useMemo, useState } from "react";
 import { parseState, type Device } from "../lib/api";
+import { Btn, Muted } from "../ui/primitives";
 
 type Room = { id: string; name: string; points: number[][] };
 type Pin = { id: string; deviceId: string; name: string; x: number; y: number };
@@ -53,6 +56,8 @@ export function ThermalPlan({
   hideLegend: _hideLegend,
   presencePins = [],
   highlightHeaters = false,
+  interiorDoors = [],
+  onToggleInteriorDoor,
 }: {
   metric: "temperature" | "humidity";
   rooms: Room[];
@@ -65,11 +70,15 @@ export function ThermalPlan({
   presencePins?: { id: string; x: number; y: number; name: string }[];
   /** Met en évidence les radiateurs d’appoint allumés. */
   highlightHeaters?: boolean;
+  /** Portes intérieures (ouverte = échange thermique). */
+  interiorDoors?: ResolvedInteriorDoor[];
+  onToggleInteriorDoor?: (id: string) => void;
 }) {
   void _hideLegend;
   const source = devicesOverride || devices;
   const humidity = metric === "humidity";
   const unit = humidity ? "%" : "°C";
+  const openDoors = useMemo(() => openDoorIdSet(interiorDoors), [interiorDoors]);
   const [showTerrace, setShowTerrace] = useState(() => localStorage.getItem("thermal.terrace") !== "hidden");
   const contacts = useMemo(() => contactLocations.map(location => {
     const device = source.find(d => d.id === location.id);
@@ -99,11 +108,10 @@ export function ThermalPlan({
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     const grid = new Float64Array(canvas.width * canvas.height).fill(NaN);
-    // The inside outline follows the walls of maison.svg, including the open passage.
-    const probes = indoor.map(s => ({ t: s.t, distance: distanceFrom(s) }));
+    const probes = indoor.map(s => ({ t: s.t, distance: distanceFrom(s, openDoors) }));
     if (outside) {
       const paths = contacts.filter(c => c.terrace && c.state === "ouverte").map(c => ({
-        inside: distanceFrom(c), outside: Math.hypot(outside.x - c.x, outside.y - c.y)
+        inside: distanceFrom(c, openDoors), outside: Math.hypot(outside.x - c.x, outside.y - c.y)
       }));
       if (paths.length) probes.push({ t: outside.t, distance: point =>
         Math.min(...paths.map(path => path.outside + path.inside(point)))
@@ -117,7 +125,9 @@ export function ThermalPlan({
         const py = (y + .5) / 4;
         let sum = 0, weights = 0;
         for (const probe of probes) {
-          const distanceSquared = probe.distance({ x: px, y: py }) ** 2;
+          const d = probe.distance({ x: px, y: py });
+          if (!Number.isFinite(d)) continue;
+          const distanceSquared = d ** 2;
           const weight = 1 / Math.max(.000001, distanceSquared);
           sum += weight * probe.t;
           weights += weight;
@@ -130,7 +140,7 @@ export function ThermalPlan({
       }
     }
     return { image: canvas.toDataURL(), grid, width: canvas.width };
-  }, [indoor, low, high, outside, contacts]);
+  }, [indoor, low, high, outside, contacts, openDoors]);
   const [cursor, setCursor] = useState<{x:number; y:number} | null>(null);
   const sensor = cursor && samples.find(s => Math.hypot(s.x - cursor.x, s.y - cursor.y) <= 1.55);
   const onTerrace = cursor && outside?.room && contains(outside.room, cursor.x, cursor.y);
@@ -179,6 +189,40 @@ export function ThermalPlan({
               <title>Chauffage d’appoint allumé</title>
             </g>
           ) : null}
+          {interiorDoors.map((door) => (
+            <g
+              key={`door-${door.id}`}
+              style={{ cursor: onToggleInteriorDoor ? "pointer" : "default" }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onToggleInteriorDoor?.(door.id);
+              }}
+            >
+              <title>
+                {door.label} · {door.open ? "ouverte" : "fermée"}
+                {door.source === "capteur" ? " (capteur)" : door.source === "forcé" ? " (forcé)" : ""}
+              </title>
+              <rect
+                x={door.x - 1.6}
+                y={door.y - 1.1}
+                width="3.2"
+                height="2.2"
+                rx="0.45"
+                fill={door.open ? "#1a322c" : "#2a1a24"}
+                stroke={door.open ? "#7ADBCB" : "#9a6377"}
+                strokeWidth="0.3"
+              />
+              <text
+                x={door.x}
+                y={door.y + 0.55}
+                fontSize="1.35"
+                textAnchor="middle"
+                fill={door.open ? "#7ADBCB" : "#e8b4c4"}
+              >
+                {door.open ? "O" : "F"}
+              </text>
+            </g>
+          ))}
           {contacts
             .filter((c) => c.state === "ouverte")
             .map((c) => (
@@ -240,6 +284,25 @@ export function ThermalPlan({
           Terrasse · {outside.t.toLocaleString("fr-FR")} {unit}
         </p>
       )}
+      {interiorDoors.length ? (
+        <div className="grid gap-2">
+          <Muted>Portes intérieures · touchez le plan ou les boutons</Muted>
+          <div className="flex flex-wrap gap-2">
+            {interiorDoors.map((door) => (
+              <Btn
+                key={door.id}
+                variant={door.open ? "primary" : "ghost"}
+                className="min-h-10 text-sm"
+                onClick={() => onToggleInteriorDoor?.(door.id)}
+                disabled={!onToggleInteriorDoor}
+              >
+                {door.label} · {door.open ? "ouverte" : "fermée"}
+                {door.source === "capteur" ? " · capteur" : door.source === "forcé" ? " · forcé" : ""}
+              </Btn>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <ul className="m-0 p-0 list-none flex flex-wrap gap-x-4 gap-y-1 text-sm text-[var(--muted)]">
         {contacts.map((c) => (
           <li key={c.id}>
@@ -249,8 +312,8 @@ export function ThermalPlan({
       </ul>
       <p className="m-0 text-xs text-[var(--muted)] leading-relaxed">
         Dernières mesures reçues. Le dégradé estime {humidity ? "l’humidité relative intérieure" : "la température intérieure"} selon la
-        distance aux sondes en passant par les ouvertures du plan. Les portes intérieures sont supposées ouvertes. Une ouverture côté
-        terrasse laisse contribuer la sonde extérieure. La porte d’entrée donne sur le palier, sans sonde.
+        distance aux sondes : une porte intérieure ouverte laisse la chaleur circuler entre les pièces, une porte fermée les sépare. Une
+        ouverture côté terrasse laisse contribuer la sonde extérieure. La porte d’entrée donne sur le palier, sans sonde.
       </p>
       <ol className="m-0 pl-5 text-sm">
         {samples.map((s) => (

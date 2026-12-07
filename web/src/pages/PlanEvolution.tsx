@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, parseState, type Device } from "../lib/api";
 import { Btn, Field, Input, Muted, Seg } from "../ui/primitives";
+import type { ResolvedInteriorDoor } from "../lib/interiorDoors";
 import { ThermalPlan, contactLocations } from "./ThermalPlan";
 
 type MetricRow = {
@@ -105,10 +106,12 @@ export function PlanEvolution({
   rooms,
   pins,
   devices,
+  interiorDoors = [],
 }: {
   rooms: Room[];
   pins: Pin[];
   devices: Device[];
+  interiorDoors?: ResolvedInteriorDoor[];
 }) {
   const now = useMemo(() => new Date(), []);
   const [range, setRange] = useState<"24" | "168" | "720" | "custom">("24");
@@ -381,6 +384,7 @@ export function PlanEvolution({
             metric={metric}
             presencePins={presencePins}
             highlightHeaters={heaterOn}
+            interiorDoors={interiorDoors}
           />
         </>
       )}

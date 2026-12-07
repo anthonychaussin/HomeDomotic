@@ -1,7 +1,14 @@
 import { useMemo, useRef, useState } from "react";
-import { api, type ConfigItem } from "../lib/api";
+import { api, parseState, type ConfigItem } from "../lib/api";
 import { roleLabels } from "../lib/profiles";
 import { useHomeData } from "../hooks/useHomeData";
+import {
+  interiorDoorsDoc,
+  parseInteriorDoorStates,
+  resolveInteriorDoors,
+  serializeInteriorDoors,
+} from "../lib/interiorDoors";
+import type { InteriorDoorId } from "../lib/thermalDistance";
 import { ThermalPlan } from "./ThermalPlan";
 import { PlanEvolution } from "./PlanEvolution";
 import { Btn, Card, Field, Input, Muted, PageTitle, Seg, Select } from "../ui/primitives";
@@ -20,9 +27,19 @@ export function PlanPage() {
   const [metric, setMetric] = useState<"temperature" | "humidity">("temperature");
   const [editPlan, setEditPlan] = useState(false);
   const [mode, setMode] = useState<"live" | "evolution">("live");
+  const [doorBusy, setDoorBusy] = useState(false);
 
   const devices = data.devices;
   const selectedDevice = deviceId || devices[0]?.id || "";
+  const interiorDoors = useMemo(() => resolveInteriorDoors(data.configs, devices), [data.configs, devices]);
+  const contactDevices = useMemo(
+    () =>
+      devices.filter((d) => {
+        const s = parseState(d);
+        return typeof s.contact === "boolean" || /porte|fenêtre|fenetre|contact/i.test(d.name);
+      }),
+    [devices]
+  );
 
   const roomPolygons = useMemo(
     () =>
@@ -103,6 +120,60 @@ export function PlanPage() {
     data.refresh();
   }
 
+  async function saveInteriorDoors(mutator: (states: ReturnType<typeof parseInteriorDoorStates>) => void) {
+    const states = parseInteriorDoorStates(data.configs);
+    mutator(states);
+    const body = { kind: "interior_doors", data: serializeInteriorDoors(states) };
+    const existing = interiorDoorsDoc(data.configs);
+    setDoorBusy(true);
+    setMsg("Enregistrement des portes…");
+    try {
+      if (existing) await api(`config/${existing.id}`, "PUT", body);
+      else await api("config", "POST", body);
+      setMsg("Portes enregistrées");
+      data.refresh();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Erreur");
+    } finally {
+      setDoorBusy(false);
+    }
+  }
+
+  function toggleInteriorDoor(id: string) {
+    if (doorBusy) return;
+    const resolved = interiorDoors.find((d) => d.id === id);
+    if (!resolved) return;
+    void saveInteriorDoors((states) => {
+      const row = states.get(id as InteriorDoorId)!;
+      if (resolved.source === "capteur" && !row.force) {
+        // Premier clic manuel : forcer l’état inverse du capteur
+        row.force = true;
+        row.open = !resolved.open;
+      } else {
+        row.open = !resolved.open;
+        if (row.deviceId) row.force = true;
+      }
+      states.set(id as InteriorDoorId, row);
+    });
+  }
+
+  function linkInteriorDoor(id: InteriorDoorId, deviceIdValue: string) {
+    void saveInteriorDoors((states) => {
+      const row = states.get(id)!;
+      row.deviceId = deviceIdValue || null;
+      row.force = false;
+      states.set(id, row);
+    });
+  }
+
+  function followSensor(id: InteriorDoorId) {
+    void saveInteriorDoors((states) => {
+      const row = states.get(id)!;
+      row.force = false;
+      states.set(id, row);
+    });
+  }
+
   return (
     <div>
       <PageTitle title="Maison" />
@@ -148,14 +219,66 @@ export function PlanPage() {
       </div>
 
       {!editPlan ? (
-        <div className="mt-4">
+        <div className="mt-4 grid gap-3">
           <Card className="p-3">
             {mode === "live" ? (
-              <ThermalPlan rooms={roomPolygons} pins={pins} devices={devices} metric={metric} />
+              <ThermalPlan
+                rooms={roomPolygons}
+                pins={pins}
+                devices={devices}
+                metric={metric}
+                interiorDoors={interiorDoors}
+                onToggleInteriorDoor={toggleInteriorDoor}
+              />
             ) : (
-              <PlanEvolution rooms={roomPolygons} pins={pins} devices={devices} />
+              <PlanEvolution
+                rooms={roomPolygons}
+                pins={pins}
+                devices={devices}
+                interiorDoors={interiorDoors}
+              />
             )}
           </Card>
+          {mode === "live" ? (
+            <Card>
+              <h3 className="mt-0">Lier un capteur de porte</h3>
+              <Muted>Optionnel · si un contact existe, la carte suit le capteur tant que vous ne forcez pas.</Muted>
+              <div className="grid gap-3 mt-3">
+                {interiorDoors.map((door) => (
+                  <div key={door.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] items-end">
+                    <div>
+                      <strong className="text-sm">{door.label}</strong>
+                      <Muted>
+                        {door.between} · {door.open ? "ouverte" : "fermée"}
+                        {door.source === "capteur" ? " · capteur" : door.source === "forcé" ? " · forcé" : ""}
+                      </Muted>
+                    </div>
+                    <Field label="Capteur">
+                      <Select
+                        value={door.deviceId || ""}
+                        onChange={(e) => linkInteriorDoor(door.id, e.target.value)}
+                        disabled={doorBusy}
+                      >
+                        <option value="">— Manuel —</option>
+                        {contactDevices.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    {door.deviceId && door.force ? (
+                      <Btn variant="ghost" className="min-h-11" onClick={() => followSensor(door.id)} disabled={doorBusy}>
+                        Suivre le capteur
+                      </Btn>
+                    ) : (
+                      <span />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ) : null}
         </div>
       ) : null}
 
