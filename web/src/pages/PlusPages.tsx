@@ -262,7 +262,13 @@ function ActivityPage() {
 }
 
 function HealthPage() {
-  const [health, setHealth] = useState<{ total: number; offlineCount: number; offline: { id: string; name: string; updatedAt: string }[] } | null>(null);
+  const [health, setHealth] = useState<{
+    total: number;
+    offlineCount: number;
+    offline: { id: string; name: string; updatedAt: string }[];
+    presenceIssueCount?: number;
+    presenceIssues?: { code: string; roomId: string; roomName: string; detail: string; severity?: string }[];
+  } | null>(null);
   useEffect(() => {
     api<typeof health>("health/devices").then(setHealth);
   }, []);
@@ -282,6 +288,29 @@ function HealthPage() {
             </div>
           ))}
           {health && !health.offlineCount ? <Muted>Tous les appareils sont en ligne</Muted> : null}
+        </div>
+      </Card>
+      <Card className="mt-3">
+        <strong className="text-sm">Présence / extinction auto</strong>
+        <Muted>
+          {health
+            ? `${health.presenceIssueCount ?? 0} signalement(s) (pièce sans radar, hors scénario, capteur muet…)`
+            : "Lecture…"}
+        </Muted>
+        <div className="grid gap-2 mt-3">
+          {(health?.presenceIssues || [])
+            .filter((i) => i.severity !== "info")
+            .map((i, idx) => (
+              <div key={`${i.roomId}-${i.code}-${idx}`} className="text-sm">
+                <strong>{i.roomName}</strong>
+                <Muted>
+                  {i.code} — {i.detail}
+                </Muted>
+              </div>
+            ))}
+          {health && !(health.presenceIssueCount ?? 0) ? (
+            <Muted>Aucune anomalie bloquante d’extinction présence</Muted>
+          ) : null}
         </div>
       </Card>
     </div>
