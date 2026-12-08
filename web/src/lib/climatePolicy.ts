@@ -7,6 +7,8 @@ export type ClimateExclusion = {
   properties: ("temperature" | "humidity")[];
   /** ISO instant — historique avant cette date reste utilisable. */
   since: string;
+  /** ISO instant optionnel — fin d’exclusion (réintégration). */
+  until?: string;
   note?: string;
 };
 
@@ -29,12 +31,14 @@ export function parseClimatePolicy(configs: ConfigItem[]): ClimatePolicySettings
       const row = v as Record<string, unknown>;
       const since = typeof row.since === "string" ? row.since : "";
       if (!since) continue;
+      const until = typeof row.until === "string" ? row.until : undefined;
       const propsRaw = Array.isArray(row.properties) ? row.properties : ["temperature", "humidity"];
       const properties = propsRaw.filter((p): p is "temperature" | "humidity" => p === "temperature" || p === "humidity");
       exclusions.push({
         deviceId,
         properties: properties.length ? properties : ["temperature", "humidity"],
         since,
+        ...(until ? { until } : {}),
         note: typeof row.note === "string" ? row.note : undefined,
       });
     }
@@ -43,11 +47,15 @@ export function parseClimatePolicy(configs: ConfigItem[]): ClimatePolicySettings
 }
 
 export function serializeClimatePolicy(settings: ClimatePolicySettings) {
-  const ignoreTemperatureHumidity: Record<string, { since: string; properties: string[]; note?: string }> = {};
+  const ignoreTemperatureHumidity: Record<
+    string,
+    { since: string; properties: string[]; until?: string; note?: string }
+  > = {};
   for (const ex of settings.exclusions) {
     ignoreTemperatureHumidity[ex.deviceId] = {
       since: ex.since,
       properties: [...ex.properties],
+      ...(ex.until ? { until: ex.until } : {}),
       ...(ex.note ? { note: ex.note } : {}),
     };
   }
@@ -67,12 +75,20 @@ export function ignoresClimate(
     if (ex.deviceId !== deviceId) continue;
     if (!ex.properties.includes(property)) continue;
     const since = new Date(ex.since).getTime();
-    if (Number.isFinite(since) && t >= since) return true;
+    if (!Number.isFinite(since) || t < since) continue;
+    if (ex.until) {
+      const until = new Date(ex.until).getTime();
+      if (Number.isFinite(until) && t >= until) continue;
+    }
+    return true;
   }
   return false;
 }
 
 export function climateCutoffLabel(settings: ClimatePolicySettings, deviceId: string): string | null {
+  if (!ignoresClimate(settings, deviceId, "temperature") && !ignoresClimate(settings, deviceId, "humidity")) {
+    return null;
+  }
   const ex = settings.exclusions.find((e) => e.deviceId === deviceId);
   if (!ex) return null;
   try {
