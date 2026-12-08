@@ -474,9 +474,10 @@ def fr_page() -> str:
         calib_s = "—" if calib is None else f"{calib}".replace(".", ",")
         btn = ""
         if not cap.get("ignore") and not cap.get("corrige"):
+            # URL relative : marche sous /calibration/ via nginx
             btn = (
                 f" <form style=\"display:inline\" method=\"post\" "
-                f"action=\"/api/essayer/{cap.get('id')}\" "
+                f"action=\"api/essayer/{cap.get('id')}\" "
                 f"onsubmit=\"fetch(this.action,{{method:'POST'}}).then(()=>setTimeout(()=>location.reload(),2500));return false;\">"
                 f"<button type=\"submit\">Essayer maintenant</button></form>"
             )
