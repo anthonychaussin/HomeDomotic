@@ -10,7 +10,10 @@ public sealed class LightRecoveryWorker(IConfigStore config, IDeviceStore device
         if (!OperatingSystem.IsLinux()) return;
         var line = File.ReadLines("/proc/stat").First(s => s.StartsWith("btime ", StringComparison.Ordinal));
         var boot = DateTimeOffset.FromUnixTimeSeconds(long.Parse(line[6..]));
-        while (DateTimeOffset.UtcNow - boot < TimeSpan.FromMinutes(3) && !token.IsCancellationRequested)
+        // Fenêtre liée au démarrage du serveur (pas seulement au boot hôte) :
+        // si Docker/DB arrivent tard après une coupure, on doit quand même restaurer.
+        var started = DateTimeOffset.UtcNow;
+        while (DateTimeOffset.UtcNow - started < TimeSpan.FromMinutes(5) && !token.IsCancellationRequested)
         {
             if (gateway.IsConnected)
                 foreach (var device in await devices.GetDevicesAsync())
