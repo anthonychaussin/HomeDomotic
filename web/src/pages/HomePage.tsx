@@ -12,6 +12,7 @@ import {
   type DeviceProfile,
 } from "../lib/profiles";
 import { favoriteIds, favoritesDoc, seedFavoriteIds } from "../lib/favorites";
+import { createRequestId } from "../lib/requestId";
 import { useHomeData } from "../hooks/useHomeData";
 import { DeviceDetail } from "../ui/DeviceDetail";
 import { Btn, Muted, PageTitle } from "../ui/primitives";
@@ -155,7 +156,7 @@ export function HomePage() {
 
   async function runScenario(id: string, editedAt?: string, name?: string) {
     try {
-      const requestId = crypto.randomUUID();
+      const requestId = createRequestId();
       const result = await api<{ status?: string; eventKey?: string; runId?: string }>(`automations/${id}/run`, "POST", {
         requestId,
         expectedEditedAt: editedAt,

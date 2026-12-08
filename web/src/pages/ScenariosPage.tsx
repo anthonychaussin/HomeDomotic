@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type ConfigItem } from "../lib/api";
 import { normalizeProfile, optionsForSlot, type ApiDeviceProfile, type ScenarioSlotOption } from "../lib/deviceProfile";
+import { createRequestId } from "../lib/requestId";
 import { useHomeData } from "../hooks/useHomeData";
 import { Btn, Card, Field, Input, Muted, PageTitle, Select } from "../ui/primitives";
 import { RunProgressPanel } from "../components/RunProgressPanel";
@@ -250,7 +251,7 @@ export function ScenariosPage() {
 
   async function runManual(id: string, editedAt?: string, name?: string) {
     try {
-      const requestId = crypto.randomUUID();
+      const requestId = createRequestId();
       const result = await api<{ status?: string; eventKey?: string; runId?: string }>(`automations/${id}/run`, "POST", {
         requestId,
         expectedEditedAt: editedAt,
