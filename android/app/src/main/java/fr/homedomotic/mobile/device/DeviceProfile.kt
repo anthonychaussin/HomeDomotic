@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
 import fr.homedomotic.mobile.Device
 import org.json.JSONObject
+import java.util.Locale
 
 enum class IconKind { Light, Sensor, Cover, Switch, Remote, Generic }
 
@@ -116,7 +117,7 @@ sealed class DeviceProfile {
         override val accentColor = Color(0xFF7ADBCB)
         override val summary: String = buildList {
             if (device.availability == "offline") add("Hors ligne")
-            temperature?.let { add("${formatNumber(it)} °C") }
+            temperature?.let { add("${formatTemperatureC(it)} °C") }
             humidity?.let { add("${formatNumber(it)} %") }
             when (occupancy) {
                 true -> add("Présence")
@@ -422,10 +423,14 @@ sealed class DeviceProfile {
         }
 
         private fun readableSummary(state: JSONObject): String = buildList {
-            state.capDouble("temperature")?.let { add("${formatNumber(it)} °C") }
+            state.capDouble("temperature")?.let { add("${formatTemperatureC(it)} °C") }
             state.capDouble("humidity")?.let { add("${formatNumber(it)} %") }
             if (state.has("state")) add(state.optString("state"))
         }.joinToString(" · ")
+
+        /** Affichage °C : une décimale, arrondi (stockage inchangé). */
+        fun formatTemperatureC(value: Double): String =
+            String.format(Locale.FRANCE, "%.1f", Math.round(value * 10.0) / 10.0)
 
         private fun formatNumber(value: Double): String =
             if (value == value.toLong().toDouble()) value.toLong().toString() else "%.1f".format(value)

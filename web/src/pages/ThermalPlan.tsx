@@ -5,6 +5,7 @@ import {
   parseSensorHeights,
   type SensorHeightsSettings,
 } from "../lib/sensorHeights";
+import { formatTemperatureC } from "../lib/formatTemperature";
 import { ignoresClimate, parseClimatePolicy } from "../lib/climatePolicy";
 import floorPlan from "../assets/maison.svg";
 import { useMemo, useRef, useState } from "react";
@@ -332,7 +333,7 @@ export function ThermalPlan({
             }}
           >
             {sensor ? sensor.label : onTerrace ? "Terrasse" : "Estimation"} ·{" "}
-            {value.toLocaleString("fr-FR", { maximumFractionDigits: sensor ? 2 : 1 })} {unit}
+            {humidity ? value.toLocaleString("fr-FR", { maximumFractionDigits: 0 }) : formatTemperatureC(value)} {unit}
           </div>
         )}
       </div>
@@ -341,14 +342,14 @@ export function ThermalPlan({
         <div className="flex justify-between text-xs text-[var(--muted)] mt-1">
           {[low, (low + high) / 2, high].map((t) => (
             <span key={t}>
-              {t.toLocaleString("fr-FR")} {unit}
+              {humidity ? t.toLocaleString("fr-FR", { maximumFractionDigits: 0 }) : formatTemperatureC(t)} {unit}
             </span>
           ))}
         </div>
       </div>
       {showTerrace && outside && (
         <p className="m-0 text-sm text-[var(--muted)]">
-          Terrasse · {outside.t.toLocaleString("fr-FR")} {unit}
+          Terrasse · {humidity ? outside.t.toLocaleString("fr-FR", { maximumFractionDigits: 0 }) : formatTemperatureC(outside.t)} {unit}
         </p>
       )}
       {interiorDoors.length ? (
@@ -385,11 +386,16 @@ export function ThermalPlan({
       <ol className="m-0 pl-5 text-sm">
         {samples.map((s) => (
           <li key={s.id}>
-            {s.label} · {s.room?.name || "Hors contour"} · {s.t.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} {unit}
+            {s.label} · {s.room?.name || "Hors contour"} ·{" "}
+            {humidity ? s.t.toLocaleString("fr-FR", { maximumFractionDigits: 0 }) : formatTemperatureC(s.t)} {unit}
             {s.raw != null && Math.abs(s.raw - s.t) > 0.05 ? (
               <span className="text-[var(--muted)]">
                 {" "}
-                (lu {s.raw.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} {unit})
+                (lu{" "}
+                {humidity
+                  ? s.raw.toLocaleString("fr-FR", { maximumFractionDigits: 0 })
+                  : formatTemperatureC(s.raw)}{" "}
+                {unit})
               </span>
             ) : null}
           </li>

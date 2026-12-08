@@ -23,6 +23,7 @@ import {
 } from "../lib/sensorHeights";
 import { ignoresClimate, parseClimatePolicy, type ClimatePolicySettings } from "../lib/climatePolicy";
 import { EVOLUTION_MINUTES_PER_SEC } from "../lib/evolutionHeat";
+import { formatTemperatureC } from "../lib/formatTemperature";
 import { ThermalPlan, contactLocations } from "./ThermalPlan";
 
 type Room = { id: string; name: string; points: number[][] };
@@ -351,7 +352,7 @@ export function PlanEvolution({
         <Seg value={speed} onChange={setSpeed} options={SPEEDS.map((s) => ({ id: s.id, label: s.label }))} />
         <Muted>
           {labelExact(at)}
-          {outdoor != null ? ` · Ext. ${outdoor.toLocaleString("fr-FR")} °C` : ""}
+          {outdoor != null ? ` · Ext. ${formatTemperatureC(outdoor)} °C` : ""}
           {heaterOn ? " · Chauffage d’appoint allumé" : ""}
           {openContacts.length ? ` · ${openContacts.length} ouverture(s)` : ""}
           {presencePins.length ? ` · Présence` : ""}
@@ -404,8 +405,14 @@ export function PlanEvolution({
           </div>
           {scaleLabel ? (
             <Muted>
-              Échelle fixe (pièces) · {scaleLabel.low.toLocaleString("fr-FR")}
-              {metric === "humidity" ? " %" : " °C"} → {scaleLabel.high.toLocaleString("fr-FR")}
+              Échelle fixe (pièces) ·{" "}
+              {metric === "humidity"
+                ? scaleLabel.low.toLocaleString("fr-FR", { maximumFractionDigits: 0 })
+                : formatTemperatureC(scaleLabel.low)}
+              {metric === "humidity" ? " %" : " °C"} →{" "}
+              {metric === "humidity"
+                ? scaleLabel.high.toLocaleString("fr-FR", { maximumFractionDigits: 0 })
+                : formatTemperatureC(scaleLabel.high)}
               {metric === "humidity" ? " %" : " °C"}
               {scaleWithTerrace && scaleWithTerrace.high !== scaleLabel.high ? " · avec terrasse si cochée" : ""}
             </Muted>

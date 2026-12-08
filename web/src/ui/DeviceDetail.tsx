@@ -15,6 +15,7 @@ import {
   serializeSensorHeights,
 } from "../lib/sensorHeights";
 import { climateCutoffLabel, ignoresClimate, parseClimatePolicy } from "../lib/climatePolicy";
+import { formatTemperatureC } from "../lib/formatTemperature";
 import { PowerScheduleEditor } from "./PowerScheduleEditor";
 import { FacetControls, MeasureList, UnsupportedList } from "./FacetControls";
 import { PlugConsumptionChart } from "./PlugConsumptionChart";
@@ -229,12 +230,12 @@ function CorrectedClimateHint({
   if (!corr.corrected) return null;
   return (
     <p className="mt-2 mb-0 text-xs text-[var(--muted)]">
-      À hauteur de référence&nbsp;: {corr.temperature!.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}&nbsp;°C
+      À hauteur de référence&nbsp;: {formatTemperatureC(corr.temperature!)}&nbsp;°C
       {corr.humidity != null
         ? ` · ${corr.humidity.toLocaleString("fr-FR", { maximumFractionDigits: 0 })}&nbsp;%`
         : ""}
       {" "}
-      (lu {rawT.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}&nbsp;°C
+      (lu {formatTemperatureC(rawT)}&nbsp;°C
       {rawH != null ? ` · ${rawH.toLocaleString("fr-FR", { maximumFractionDigits: 0 })}&nbsp;%` : ""})
     </p>
   );

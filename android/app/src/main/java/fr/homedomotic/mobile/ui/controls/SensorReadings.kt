@@ -15,12 +15,13 @@ import fr.homedomotic.mobile.ui.Tile
 import fr.homedomotic.mobile.ui.theme.Danger
 import fr.homedomotic.mobile.ui.theme.Gold
 import fr.homedomotic.mobile.ui.theme.Soft
+import java.util.Locale
 
 @Composable
 fun SensorReadings(profile: DeviceProfile.Sensor, onMetrics: (() -> Unit)? = null) {
     Tile {
         Text("Mesures", fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
-        Reading("Température", profile.temperature?.let { "${fmt(it)} °C" })
+        Reading("Température", profile.temperature?.let { "${fmtTemp(it)} °C" })
         Reading("Humidité", profile.humidity?.let { "${fmt(it)} %" })
         Reading("Luminosité", profile.illuminance?.let { "${fmt(it)} lx" })
         Reading("Présence", when (profile.occupancy) {
@@ -64,6 +65,9 @@ private fun Reading(label: String, value: String?) {
         Text(value, color = Gold, fontWeight = FontWeight.SemiBold)
     }
 }
+
+private fun fmtTemp(value: Double): String =
+    String.format(Locale.FRANCE, "%.1f", Math.round(value * 10.0) / 10.0)
 
 private fun fmt(value: Double): String =
     if (value == value.toLong().toDouble()) value.toLong().toString() else "%.1f".format(value)

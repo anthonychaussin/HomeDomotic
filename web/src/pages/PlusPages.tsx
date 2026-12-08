@@ -4,6 +4,7 @@ import { api, type Device } from "../lib/api";
 import { useHomeData } from "../hooks/useHomeData";
 import { isMetricDevice, metricProperties, metricUnit, propertyLabel } from "../lib/profiles";
 import { climateCutoffLabel, ignoresClimate, parseClimatePolicy } from "../lib/climatePolicy";
+import { formatTemperatureC } from "../lib/formatTemperature";
 import { Btn, Card, Field, Input, Muted, PageTitle, Select } from "../ui/primitives";
 
 function Back() {
@@ -395,7 +396,7 @@ function SettingsPage() {
         const w = f?.value;
         if (!w) return setWeather("");
         const parts = [];
-        if (w.temperature_2m != null) parts.push(`${w.temperature_2m} °C`);
+        if (w.temperature_2m != null) parts.push(`${formatTemperatureC(Number(w.temperature_2m))} °C`);
         if (w.relative_humidity_2m != null) parts.push(`${w.relative_humidity_2m} %`);
         setWeather(parts.join(" · "));
       })

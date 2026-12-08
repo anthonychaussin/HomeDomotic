@@ -1,5 +1,6 @@
 import type { Capability, ConfigItem, Device } from "./api";
 import { parseState } from "./api";
+import { formatTemperatureC } from "./formatTemperature";
 
 const propertyLabels: Record<string, string> = {
   fading_time: "Délai d’absence",
@@ -188,6 +189,15 @@ export function formatCapabilityValue(property: string, value: unknown, unit?: s
     return Number.isFinite(n) ? formatNumber(n) + " m" : String(value);
   }
   const n = Number(value);
+  if (
+    Number.isFinite(n) &&
+    (property === "temperature" ||
+      property === "local_temperature" ||
+      unit === "°C" ||
+      unit === "C")
+  ) {
+    return unit ? `${formatTemperatureC(n)} ${unit}` : formatTemperatureC(n);
+  }
   const text = Number.isFinite(n) ? formatNumber(n) : String(value);
   return unit ? text + " " + unit : text;
 }
@@ -481,7 +491,7 @@ export function resolveProfile(device: Device, role: string | null = null, _clos
       "occupancy" in state ? Boolean(state.occupancy) : "presence" in state ? Boolean(state.presence) : null;
     const parts: string[] = [];
     if (device.availability === "offline") parts.push("Hors ligne");
-    if (temperature != null && Number.isFinite(temperature)) parts.push(formatNumber(temperature) + " °C");
+    if (temperature != null && Number.isFinite(temperature)) parts.push(formatTemperatureC(temperature) + " °C");
     if (humidity != null && Number.isFinite(humidity)) parts.push(formatNumber(humidity) + " %");
     if (occupancy === true) parts.push("Présence");
     if (occupancy === false) parts.push("Libre");
@@ -526,7 +536,7 @@ export function resolveProfile(device: Device, role: string | null = null, _clos
 
   const parts: string[] = [];
   if (device.availability === "offline") parts.push("Hors ligne");
-  if ("temperature" in state) parts.push(formatNumber(Number(state.temperature)) + " °C");
+  if ("temperature" in state) parts.push(formatTemperatureC(Number(state.temperature)) + " °C");
   if ("humidity" in state) parts.push(formatNumber(Number(state.humidity)) + " %");
   if ("state" in state) parts.push(String(state.state));
   return {
