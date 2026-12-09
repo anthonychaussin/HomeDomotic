@@ -48,11 +48,25 @@ public sealed class CurrentRoomTracker
     public Transition OnPresenceRising(Detection detection, bool doorRecentlyOpen, bool previousRoomStillOccupied)
     {
         var before = state;
-        if (state.Away)
-            return NoChange(before, "absent — détection ignorée");
-
         if (!rooms.ContainsKey(detection.RoomId))
             return NoChange(before, "pièce inconnue");
+
+        // Présence réelle alors que le téléphone est hors Wi‑Fi : quelqu’un est
+        // à la maison → sortir d’absent (sinon les lumières restent bloquées).
+        if (state.Away)
+        {
+            state = new(
+                detection.RoomId,
+                detection.RoomName,
+                detection.SensorId,
+                detection.SensorName,
+                detection.At,
+                detection.At,
+                Away: false,
+                NightHold: false,
+                NightRoomId: null);
+            return new(before, state, true, "présence — fin d’absent (téléphone hors Wi‑Fi)");
+        }
 
         if (state.NightHold)
         {

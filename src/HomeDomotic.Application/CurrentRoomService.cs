@@ -46,7 +46,9 @@ public sealed class CurrentRoomService(
             CurrentRoomTracker.Transition t;
             lock (gate) t = tracker!.OnAway(e.At);
             await PersistAsync(t);
-            if (t.RoomChanged || t.After.Away)
+            // Une seule extinction à l’entrée en absent — sinon chaque poll réseau
+            // (quiet_departure) ré-éteint les lumières et empêche tout allumage manuel.
+            if (!t.Before.Away && t.After.Away)
                 await TurnAllLightsOffAsync("absent");
             return;
         }

@@ -103,6 +103,20 @@ public sealed class CurrentRoomTrackerTests
     }
 
     [Fact]
+    public void Presence_while_away_clears_absent_and_sets_room()
+    {
+        var t = Tracker();
+        var t0 = DateTimeOffset.Parse("2026-12-09T17:50:00Z");
+        t.OnAway(t0);
+        Assert.True(t.State.Away);
+        var tr = t.OnPresenceRising(Det(Entree, "ent", t0.AddMinutes(5)), doorRecentlyOpen: true, previousRoomStillOccupied: false);
+        Assert.False(t.State.Away);
+        Assert.True(tr.RoomChanged);
+        Assert.Equal(Entree, t.State.RoomId);
+        Assert.Contains("présence", tr.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Replay_24h_style_sequence_no_flicker_on_toilet()
     {
         var t = Tracker();
