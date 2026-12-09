@@ -50,6 +50,7 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         // Localisation centrale (pièce courante) avant les scénarios legacy.
         try { await currentRoom.HandleEventAsync(e); }
         catch (Exception ex) { log.EventFailed(ex, "current-room:" + e.Kind); }
+        if (await IsVacationPausedAsync()) return;
         await MaybeArmDoorArrivalGraceAsync(e);
         await ResumeWaitsAsync(e, token);
         var context = new EvaluationContext(store);
@@ -1445,6 +1446,16 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             await config.SaveLocalAsync(old?.Id, new("mode", JsonSerializer.SerializeToElement(new { value, source = "auto" })));
             Publish("mode.changed", new { value });
         }
+    }
+
+    private async Task<bool> IsVacationPausedAsync()
+    {
+        var fact = await config.GetFactAsync(CurrentRoomService.VacationPauseFactKey);
+        if (fact is null) return false;
+        if (fact.Value.ValueKind == JsonValueKind.True) return true;
+        return fact.Value.ValueKind == JsonValueKind.Object &&
+               fact.Value.TryGetProperty("active", out var active) &&
+               active.ValueKind == JsonValueKind.True;
     }
 }
 

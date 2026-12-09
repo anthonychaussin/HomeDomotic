@@ -36,9 +36,12 @@ public sealed class CurrentRoomService(
         lock (gate) return tracker!.Describe(Berlin);
     }
 
+    public const string VacationPauseFactKey = "vacation-pause";
+
     public async Task HandleEventAsync(AutomationEvent e)
     {
         await EnsureTrackerAsync();
+        if (await IsVacationPausedAsync()) return;
 
         if (e.Kind is "network.leave" or "network.quiet_departure")
         {
@@ -218,6 +221,18 @@ public sealed class CurrentRoomService(
             }
         }
         return true;
+    }
+
+    private async Task<bool> IsVacationPausedAsync()
+    {
+        var fact = await config.GetFactAsync(VacationPauseFactKey);
+        if (fact is null) return false;
+        if (fact.Value.ValueKind == JsonValueKind.True) return true;
+        if (fact.Value.ValueKind == JsonValueKind.Object &&
+            fact.Value.TryGetProperty("active", out var active) &&
+            active.ValueKind == JsonValueKind.True)
+            return true;
+        return false;
     }
 
     private async Task EnsureTrackerAsync()
