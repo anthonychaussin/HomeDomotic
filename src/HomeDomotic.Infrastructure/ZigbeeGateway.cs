@@ -174,7 +174,26 @@ public sealed class ZigbeeGateway(IConfigStore facts, IDeviceStore store, IAutom
         if (!retained && state.RootElement.TryGetProperty("illuminance", out var lux) && lux.ValueKind == JsonValueKind.Number &&
             change.Previous.TryGetProperty("illuminance", out var previousLux) && !JsonElement.DeepEquals(lux, previousLux))
             events.Publish("sensor.lux", new { deviceId = id, lux = lux.GetDouble() });
-        if (!retained && change.ReportedLightOn) events.Publish("light.turned_on", new { deviceId = id });
+        if (!retained && change.ReportedLightOn)
+        {
+            events.Publish("light.turned_on", new { deviceId = id });
+            // Allumage vu côté appareil (bouton physique / power_on) : protège contre réextinction auto.
+            var recent = await facts.GetFactAsync("local:power-intent:" + id);
+            var ours = recent is not null &&
+                       recent.Value.TryGetProperty("issued", out var iss) &&
+                       iss.TryGetDateTimeOffset(out var at) &&
+                       DateTimeOffset.UtcNow - at < TimeSpan.FromSeconds(8) &&
+                       recent.Value.TryGetProperty("payload", out var p) &&
+                       p.TryGetProperty("state", out var st) && st.ValueEquals("ON");
+            if (!ours)
+                await facts.SetFactAsync("local:power-intent:" + id, JsonSerializer.SerializeToElement(new
+                {
+                    issued = DateTimeOffset.UtcNow,
+                    source = "device",
+                    payload = new { state = "ON" },
+                    status = "published"
+                }));
+        }
     }
 
     /// <summary>

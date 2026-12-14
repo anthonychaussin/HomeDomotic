@@ -15,6 +15,12 @@ public sealed class CurrentRoomService(
     public const string FactKey = "current-room";
     private static readonly TimeSpan OffDebounce = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan DoorRecent = TimeSpan.FromSeconds(60);
+    /// <summary>Après un allumage manuel / physique, aucune règle auto ne doit rééteindre.</summary>
+    private static readonly TimeSpan ManualOnGrace = TimeSpan.FromMinutes(30);
+    private static readonly HashSet<string> ManualOnSources = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "manual", "android", "device", "physical"
+    };
     private static readonly TimeZoneInfo Berlin =
         TimeZoneInfo.FindSystemTimeZoneById(
             OperatingSystem.IsWindows() ? "W. Europe Standard Time" : "Europe/Berlin");
@@ -184,7 +190,15 @@ public sealed class CurrentRoomService(
     private async Task TurnRoomLightsOffAsync(string roomId, string reason)
     {
         foreach (var lightId in await LightsInRoomAsync(roomId))
+        {
+            if (await HasRecentManualOnAsync(lightId))
+            {
+                await config.LogDecisionAsync("current-room.lights", lightId, "skip",
+                    "Allumage manuel/physique récent — pas d’extinction auto.", new { reason });
+                continue;
+            }
             await commands.ExecuteAsync(new(lightId, "state", JsonSerializer.SerializeToElement("OFF")), "current-room");
+        }
         await config.LogDecisionAsync("current-room.lights", roomId, "off", reason, null);
     }
 
@@ -195,9 +209,33 @@ public sealed class CurrentRoomService(
         {
             if (!item.Data.GetProperty("role").ValueEquals("light")) continue;
             var id = item.Data.GetProperty("deviceId").GetString()!;
+            if (await HasRecentManualOnAsync(id))
+            {
+                await config.LogDecisionAsync("current-room.lights", id, "skip",
+                    "Allumage manuel/physique récent — pas d’extinction auto.", new { reason });
+                continue;
+            }
             await commands.ExecuteAsync(new(id, "state", JsonSerializer.SerializeToElement("OFF")), "current-room");
         }
         await config.LogDecisionAsync("current-room.lights", "home", "off", reason, null);
+    }
+
+    private async Task<bool> HasRecentManualOnAsync(string lightId)
+    {
+        var intent = await config.GetFactAsync("local:power-intent:" + lightId);
+        if (intent is null) return false;
+        if (!intent.Value.TryGetProperty("source", out var src) ||
+            src.GetString() is not { } source ||
+            !ManualOnSources.Contains(source))
+            return false;
+        if (!intent.Value.TryGetProperty("payload", out var payload) ||
+            !payload.TryGetProperty("state", out var state) ||
+            !state.ValueEquals("ON"))
+            return false;
+        if (!intent.Value.TryGetProperty("issued", out var issuedEl) ||
+            !issuedEl.TryGetDateTimeOffset(out var issued))
+            return false;
+        return DateTimeOffset.UtcNow - issued <= ManualOnGrace;
     }
 
     private async Task<bool> ShouldLightRoomAsync(string roomId)

@@ -1287,7 +1287,15 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         if (action.Kind == "home.lights_off_except_room")
         {
             foreach (var light in await OtherLightsAsync(action.RoomId!))
+            {
+                if (await HasRecentManualOnAsync(light))
+                {
+                    await config.LogDecisionAsync("home.lights_off_except_room", light, "skip",
+                        "Allumage manuel/physique récent — pas d’extinction auto.", null);
+                    continue;
+                }
                 await commands.ExecuteAsync(new(light, "state", JsonSerializer.SerializeToElement("OFF")), "automation");
+            }
             // Bonne nuit : fige la localisation sur la chambre même si le fade est sauté.
             await currentRoom.BeginNightHoldAsync(action.RoomId!, DateTimeOffset.UtcNow);
             return;
@@ -1410,6 +1418,12 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
                         "Extinction progressive encore en cours.", new { room });
                     continue;
                 }
+                if (state == "OFF" && role == "light" && await HasRecentManualOnAsync(targetId))
+                {
+                    await config.LogDecisionAsync("room.lights", targetId, "skip",
+                        "Allumage manuel/physique récent — pas d’extinction auto.", new { room });
+                    continue;
+                }
                 await commands.ExecuteAsync(new(targetId, "state",
                     JsonSerializer.SerializeToElement(state)), "automation");
                 litAny = true;
@@ -1456,6 +1470,30 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         return fact.Value.ValueKind == JsonValueKind.Object &&
                fact.Value.TryGetProperty("active", out var active) &&
                active.ValueKind == JsonValueKind.True;
+    }
+
+    private static readonly TimeSpan ManualOnGrace = TimeSpan.FromMinutes(30);
+    private static readonly HashSet<string> ManualOnSources = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "manual", "android", "device", "physical"
+    };
+
+    private async Task<bool> HasRecentManualOnAsync(string lightId)
+    {
+        var intent = await config.GetFactAsync("local:power-intent:" + lightId);
+        if (intent is null) return false;
+        if (!intent.Value.TryGetProperty("source", out var src) ||
+            src.GetString() is not { } source ||
+            !ManualOnSources.Contains(source))
+            return false;
+        if (!intent.Value.TryGetProperty("payload", out var payload) ||
+            !payload.TryGetProperty("state", out var state) ||
+            !state.ValueEquals("ON"))
+            return false;
+        if (!intent.Value.TryGetProperty("issued", out var issuedEl) ||
+            !issuedEl.TryGetDateTimeOffset(out var issued))
+            return false;
+        return DateTimeOffset.UtcNow - issued <= ManualOnGrace;
     }
 }
 
