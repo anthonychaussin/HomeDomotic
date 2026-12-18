@@ -250,7 +250,7 @@ public static class ConfigValidator
     {
         switch (String(t, "kind"))
         {
-            case "manual.only": case "solar.check": break;
+            case "manual.only": case "solar.check": case HomeArrivalRule.EventKind: break;
             case "return.motion":
             case "sensor.lux":
             case "light.turned_on": RequireText(t, "deviceId", 100); break;

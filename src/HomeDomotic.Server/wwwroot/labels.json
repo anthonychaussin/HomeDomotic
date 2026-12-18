@@ -10,6 +10,7 @@
     "network.enter": { "label": "Arrivée", "icon": "arrive", "card": "Quand un téléphone arrive" },
     "network.leave": { "label": "Départ", "icon": "leave", "card": "Quand un téléphone part" },
     "network.quiet_departure": { "label": "Départ calme", "icon": "leave", "card": "Après un départ confirmé" },
+    "home.arrival": { "label": "Retour", "icon": "arrive", "card": "Porte d’entrée ouverte, maison vide" },
     "light.turned_on": { "label": "Lumière", "icon": "bulb", "card": "Quand une lumière s’allume" },
     "sensor.lux": { "label": "Lux", "icon": "lux", "card": "Selon la luminosité" },
     "return.motion": { "label": "Mouvement", "icon": "motion", "card": "Passage détecté" },

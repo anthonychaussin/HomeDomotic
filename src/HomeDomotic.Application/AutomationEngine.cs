@@ -61,7 +61,7 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             if (IsLegacyPresenceLightingRule(rule.Name)) continue;
             if (e.Kind == "network.quiet_departure" && !await DepartureStillCurrentAsync(e)) continue;
             var finish = rule.Actions.FirstOrDefault(a => a.Kind == "return.finish");
-            // Les scénarios chaînés (arm + wait.event + finish) démarrent sur l’arrivée téléphone :
+            // Les scénarios chaînés (arm + wait.event + finish) démarrent sur l’arrivée par la porte (home.arrival) :
             // ComputerReady ne s’applique qu’aux règles « finish seul ».
             var chainedReturn = rule.Actions.Any(a => a.Kind is "return.arm" or "wait.event");
             if (finish is not null && !chainedReturn && !await homeReturn.ComputerReadyAsync(finish.NetworkDeviceId!, e)) continue;
@@ -382,7 +382,7 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
             throw new ArgumentException("Le scénario a changé ou a été supprimé. Actualisez-le avant de confirmer.");
         var rule = AutomationRule.Parse(item.Data);
         if (rule.Actions.Any(a => a.Kind.StartsWith("return.") || a.Kind == "cover.open_on_return"))
-            throw new ArgumentException("Le retour attend la reconnexion du téléphone et la détection du capteur.");
+            throw new ArgumentException("Le retour attend l’ouverture de la porte d’entrée (maison vide) et la détection du capteur.");
         if (rule.Actions.Any(a => a.Kind == "room.regulate_lux"))
             throw new ArgumentException("La régulation attend une nouvelle mesure du capteur.");
         var eventKey = "manual:" + requestId;

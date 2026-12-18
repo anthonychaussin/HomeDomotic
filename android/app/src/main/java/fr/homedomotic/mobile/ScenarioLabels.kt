@@ -38,6 +38,7 @@ internal object ScenarioLabels {
             "network.enter" -> "Arrivée"
             "network.leave" -> "Départ"
             "network.quiet_departure" -> "Départ calme"
+            "home.arrival" -> "Retour"
             "light.turned_on" -> "Lumière"
             "sensor.lux" -> "Lux"
             "return.motion" -> "Mouvement"

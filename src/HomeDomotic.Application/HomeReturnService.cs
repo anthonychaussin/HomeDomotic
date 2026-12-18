@@ -8,9 +8,23 @@ public sealed class HomeReturnService(IConfigStore config, IDeviceStore store)
     private sealed record Visit(DateTimeOffset Arrival, DateTimeOffset? MotionAt, DateTimeOffset? FinishedAt = null);
     private static string Key(string phone) => "return:" + phone;
 
+    /// <summary>
+    /// Arrivée en cours, détectée par la porte d’entrée (maison vide puis porte ouverte).
+    /// Le téléphone n’est plus nécessaire : <paramref name="phone"/> ne sert que de clé de parcours.
+    /// </summary>
     private async Task<DateTimeOffset?> CurrentArrivalAsync(string phone, DateTimeOffset at)
     {
-        var f = await config.GetFactAsync("network:" + phone);
+        _ = phone;
+        var f = await config.GetFactAsync(HomeArrivalRule.FactKey);
+        DateTimeOffset? arrival = f is { ValueKind: JsonValueKind.Object } fact &&
+            fact.TryGetProperty("at", out var atEl) && atEl.TryGetDateTimeOffset(out var parsed) ? parsed : null;
+        return HomeArrivalRule.Current(arrival, at);
+    }
+
+    /// <summary>Appareil réseau (PC) vu en ligne à l’instant <paramref name="at"/> : depuis quand.</summary>
+    private async Task<DateTimeOffset?> NetworkPresentSinceAsync(string networkDeviceId, DateTimeOffset at)
+    {
+        var f = await config.GetFactAsync("network:" + networkDeviceId);
         if (f is null || !f.Value.GetProperty("status").ValueEquals("present") ||
             !f.Value.TryGetProperty("presentSince", out var since) ||
             !f.Value.GetProperty("lastSeen").TryGetDateTimeOffset(out var seen) ||
@@ -29,7 +43,7 @@ public sealed class HomeReturnService(IConfigStore config, IDeviceStore store)
 
     public async Task<bool> ArmAsync(string phone, AutomationEvent? e)
     {
-        if (e?.Kind != "network.enter" || DateTimeOffset.UtcNow - e.At > TimeSpan.FromSeconds(60)) return false;
+        if (e?.Kind != HomeArrivalRule.EventKind || DateTimeOffset.UtcNow - e.At > TimeSpan.FromSeconds(60)) return false;
         var arrival = await CurrentArrivalAsync(phone, DateTimeOffset.UtcNow);
         if (arrival is null || (e.At - arrival.Value).Duration() > TimeSpan.FromSeconds(60)) return false;
         var prior = (await config.GetFactAsync(Key(phone)))?.Deserialize<Visit>(JsonSerializerOptions.Web);
@@ -64,7 +78,7 @@ public sealed class HomeReturnService(IConfigStore config, IDeviceStore store)
         var visit = (await config.GetFactAsync(Key(phone)))?.Deserialize<Visit>(JsonSerializerOptions.Web);
         if (visit is null || await CurrentArrivalAsync(phone, DateTimeOffset.UtcNow) != visit.Arrival) return false;
         var pc = e.Payload.GetProperty("networkDeviceId").GetString()!;
-        var online = await CurrentArrivalAsync(pc, DateTimeOffset.UtcNow);
+        var online = await NetworkPresentSinceAsync(pc, DateTimeOffset.UtcNow);
         if (online is null || (online.Value - e.At).Duration() > TimeSpan.FromSeconds(60)) return false;
         await config.SetFactAsync(Key(phone), JsonSerializer.SerializeToElement(visit with { FinishedAt = e.At }, JsonSerializerOptions.Web));
         return true;

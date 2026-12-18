@@ -29,7 +29,7 @@ internal object ScenarioDraftValidator {
 
     private fun trigger(item: JSONObject) {
         when (item.getString("kind")) {
-            "manual.only", "solar.check" -> Unit
+            "manual.only", "solar.check", "home.arrival" -> Unit
             "return.motion", "sensor.lux", "light.turned_on" -> text(item, "deviceId", 100)
             "device.changed" -> { text(item, "deviceId", 100); prop(item); compare(item) }
             "network.quiet_departure", "network.enter", "network.leave" -> guid(item, "networkDeviceId")
