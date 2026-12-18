@@ -1,66 +1,65 @@
-# Association d'un volet Profalux à la Raspberry Pi
+# Volets Profalux : référence et dépannage
 
-## Résultat obtenu sur le volet du salon
+> **Agents : lire avant toute action sur un volet.** Cette page remplace une version précédente qui contenait des informations fausses : positions « non fiables », procédures de reset improvisées. Ces informations ont fait perdre plusieurs fois les associations. Seules les sources ci-dessous font foi : les faits vérifiés le 18 décembre 2026 et les notices officielles Profalux.
 
-- Zigbee2MQTT a reconnu le **moteur** comme volet Profalux `MOT-C1ZxxC/F` et a terminé son identification. L'entrée `MAI-ZTM20C` est celle de la **télécommande**, pas du moteur.
-- Une commande `STOP` envoyée par la Raspberry Pi a arrêté les petits allers-retours du volet. Les commandes `OPEN` et `CLOSE` l'ont amené respectivement aux butées haute et basse, avec arrêt automatique confirmé sur place.
-- La télécommande individuelle commande de nouveau le volet, d'après le contrôle effectué sur place. Son fonctionnement avec le moteur est confirmé ; ses événements de boutons reçus par Zigbee2MQTT ne l'ont pas été.
-- Avec l'option Zigbee2MQTT `invert_cover: true` de ce moteur, les consignes intermédiaires testées se comportent comme un **pourcentage de fermeture** : 60 % l'a fait descendre par rapport à 50 %, puis 40 % l'a fait remonter. Le retour de position lu ensuite est resté à 0 % alors que le volet était à mi-hauteur. Ne pas confondre consigne publiée et mesure physique.
-- La fenêtre d'association Zigbee2MQTT a expiré après l'opération. La rouvrir uniquement pour l'appareil suivant.
+## Règles pour un agent
 
-## Résultat obtenu sur le volet de la chambre
+- **Ne jamais demander d'appui sur `R`** au dos d'une télécommande. Cinq appuis sur `R` remettent la télécommande à zéro et la désassocient du moteur.
+- **Ne jamais faire ni proposer de reset long du moteur** (coupures de courant en série, fils noir et marron sur la phase) sans accord explicite du propriétaire. Ce reset casse l'association avec Zigbee2MQTT.
+- Ne pas inventer de séquence de boutons. Suivre la notice Profalux de la **télécommande Profalux**. La notice NSAV061 contient aussi des pages pour télécommande **Legrand Self-e**, avec des séquences différentes : celles-ci ne fonctionnent pas ici.
+- `permit_join` uniquement sur demande explicite (voir `AGENTS.md`).
 
-- Le propriétaire a confirmé que son moteur est du même modèle que celui du salon. Le moteur de la chambre a rejoint Zigbee2MQTT et a été identifié avec succès comme second volet Profalux `MOT-C1ZxxC/F`. HomeDomotic a créé sa fiche locale.
-- La commande `STOP` envoyée depuis la Raspberry a reçu une réponse Zigbee sans erreur ; le propriétaire a confirmé l'arrêt physique du volet.
-- Une seconde télécommande `MAI-ZTM20C` est apparue dans Zigbee2MQTT après une première sortie du réseau, puis a terminé son identification. Le propriétaire a confirmé qu'elle commande le volet de la chambre. Aucun événement de bouton décodé par Zigbee2MQTT n'a été confirmé ; ce point reste distinct du fonctionnement direct télécommande–moteur.
-- L'association Zigbee2MQTT a été fermée après l'arrivée du moteur et de la télécommande. Depuis la Raspberry, la séquence `OPEN` → arrêt automatique en haut, `CLOSE` → arrêt automatique en bas, puis `OPEN` → arrêt automatique en haut a été confirmée sur place. Après la première montée, une lecture Zigbee2MQTT indiquait « ouvert, 100 % », mais aucun événement distinct de butée n'a été observé : la confirmation des arrêts est visuelle.
-- Les noms personnalisés HomeDomotic sont « Volet Chambre » et « Volet Salon ». Ils ont été vérifiés dans la base locale ; les identifiants Zigbee restent inchangés. L'association et le test des butées sont terminés.
-- À la première consigne de 40 %, le volet de la chambre s'est arrêté plus bas que celui du salon : son option Zigbee2MQTT `invert_cover` n'était pas activée. Après activation de `invert_cover: true` sur la chambre et nouvelle consigne de 40 %, les deux volets se sont arrêtés à la même hauteur, confirmée sur place. L'option est désormais activée pour les deux moteurs.
+## Matériel
 
-## Télécommande générale portable
+| Nom HomeDomotic | Moteur | Particularité |
+| --- | --- | --- |
+| Volet Salon | `MOT-C1Z10F` (10 N·m) | **Sens de rotation inversé** dans le moteur (`windowCoveringMode` = 1, `cover_mode.reversed: true`) : c'est normal, ne pas le « corriger ». |
+| Volet Chambre | `MOT-C1Z06F` (6 N·m) | Sens normal (`windowCoveringMode` = 0). |
 
-La télécommande générale est une Profalux `MAI-ZTP20F`, associée au réseau Zigbee du Pi. Zigbee2MQTT reçoit ses actions `up`, `down` et `stop` ; la réception d'une action seule ne commande toutefois pas les moteurs. Le groupe Zigbee2MQTT `Volets_Generale` contient les deux moteurs sur leur endpoint 1. Pour ce modèle, les boutons émettent des commandes de groupe `genLevelCtrl` et les moteurs acceptent ce cluster sur l'endpoint 1 : l'endpoint 2 sert à `closuresWindowCovering` et n'est pas celui de cette liaison.
+Télécommandes : deux individuelles `MAI-ZTM20C` et une générale `MAI-ZTP20F`. Le groupe Zigbee2MQTT `Volets_Generale` contient les moteurs. Les identifiants IEEE sont dans les données locales du Pi (`zigbee2mqtt/configuration.yaml`), pas dans ce dépôt.
 
-Le journal détaillé a montré que la télécommande émettait ses commandes `genLevelCtrl` vers le groupe `Volets_Generale`. Zigbee2MQTT listait déjà les deux moteurs dans ce groupe, mais les volets ne réagissaient pas : l'inventaire seul ne garantissait pas leur appartenance effective. Une requête `zigbee2mqtt/bridge/request/group/members/add` a été envoyée pour **chaque moteur** avec `{"group":"Volets_Generale","device":"<identifiant du moteur>","endpoint":1}`. Les deux réponses ont été `status: ok` et le journal a montré la réponse Zigbee `commandAddRsp` du moteur. Après ces opérations, le propriétaire a confirmé que la télécommande générale commande les deux volets. Ce fonctionnement a encore été confirmé après la suppression de tous les scénarios de relais temporaires : les commandes passent directement par le groupe Zigbee, sans action du serveur HomeDomotic.
+Les deux moteurs ont `invert_cover: true` dans Zigbee2MQTT.
 
-Une liaison `genLevelCtrl` de la télécommande vers le groupe a été essayée puis retirée : elle n'était pas nécessaire, car la télécommande émettait déjà vers ce groupe avant la liaison. Après une réassociation, vérifier l'identifiant de groupe dans les messages Zigbee de la télécommande, les endpoints dans `zigbee2mqtt/bridge/devices`, puis réinscrire chaque moteur dans ce groupe et tester physiquement. La [documentation Zigbee2MQTT sur les groupes](https://www.zigbee2mqtt.io/information/groups.html) explique que chaque appareil conserve lui-même son appartenance au groupe. La [procédure Profalux pour ajouter une télécommande supplémentaire](https://www.profalux-pro.com/notice/ajouter-une-telecommande-supplementaire-sur-mon-volet-bso-store-ndep033/) décrit l'association sans contrôleur Zigbee ; aucune réinitialisation des télécommandes ou des moteurs n'a été nécessaire ici.
+## Position : fiable
 
-## Procédure réutilisable pour un volet du même modèle
+La position remontée par les moteurs **est fiable**. Mesures du 18/12/2026 sur le Salon, en commandes Zigbee :
 
-Cette procédure décrit **le parcours qui a abouti sur le salon et la chambre** et les points de contrôle observés. Avant de la reprendre sur un autre volet, vérifier sa référence de moteur, sa télécommande et son raccordement. La notice Profalux citée ci-dessous vise la gamme `MOT-PX1xxZxx`. Une réussite au premier essai ne peut pas être garantie.
+- attribut `closuresWindowCovering.currentPositionLiftPercentage` (endpoint 2) : **0 = ouvert (en haut), 100 = fermé (en bas)** ;
+- `position` publiée par Zigbee2MQTT (avec `invert_cover`) : même échelle, 0 = ouvert ;
+- fermeture : 0 → 41 → 81 → 100 puis arrêt seul en bas ; ouverture : 100 → 67 → 35 → 0 puis arrêt seul en haut ; `goToLiftPercentage` 30 → 31.
 
-1. **Préparer la Raspberry Pi.** Vérifier que Zigbee2MQTT fonctionne, relever la liste initiale des appareils, ouvrir son journal et préparer l'ouverture de l'association sur le **coordinateur**. Prévoir de renouveler la fenêtre : Zigbee2MQTT la limite à 254 secondes par ouverture. Ne pas identifier le moteur à partir de l'arrivée de la seule télécommande ; attendre un appareil reconnu comme *cover* avec identification terminée.
-2. **Préparer la télécommande individuelle.** Si la procédure de remise à zéro du moteur est nécessaire et si le modèle correspond à la notice, faire cinq appuis sur `R` au dos de **cette** télécommande, puis attendre la fin des clignotements. Cela remet à zéro la télécommande ; sa liaison au moteur devra être rétablie après la remise sous tension. Ne pas faire cette séquence sur la télécommande générale.
-3. **Faire la remise à zéro longue du moteur selon sa notice.** Couper l'alimentation du circuit identifié et vérifier l'absence de tension avant de toucher aux conducteurs. Pour le câblage temporaire décrit dans la notice du salon : noir et marron du moteur ensemble sur la phase, bleu sur le neutre, terre raccordée si présente. Réalimenter et observer : **six mouvements, pause, trois mouvements, pause, puis couper immédiatement dès le début du mouvement suivant**. La coupure pendant la seconde pause ne valide pas cette étape. Ne pas intervenir sur les fils sous tension.
-4. **Rétablir le câblage normal hors tension.** Pour la notice du salon : marron sur la phase, noir et bleu ensemble sur le neutre, terre si présente. Vérifier le serrage et l'isolation avant de réalimenter. Ouvrir ou renouveler juste avant cela l'association Zigbee2MQTT sur le coordinateur et commencer la surveillance du journal.
-5. **Identifier séparément le moteur et la télécommande.** À la remise sous tension, le volet doit faire ses mouvements de mise en service. Dans le journal, attendre l'arrivée et la fin de l'identification du **moteur** comme volet Profalux ; une entrée de télécommande ou un rapport de pile ne suffit pas. Pendant les mouvements, appuyer **une fois sur `STOP` de la télécommande individuelle préparée à l'étape 2**, attendre la fin de ses voyants, puis vérifier qu'elle commande le volet. C'est l'étape de codage de la télécommande indiquée par Profalux. Si les mouvements continuent alors que le moteur est identifié, un `STOP` envoyé par la Raspberry les a arrêtés sur le salon ; vérifier sur place le résultat avant de conclure.
-6. **Valider avant de fermer l'association.** Depuis la Raspberry, tester `STOP`, puis la montée et l'arrêt automatique en haut, puis la descente et l'arrêt automatique en bas, avec observation du volet. Tester ensuite montée, descente et arrêt depuis la télécommande individuelle. Pour une position intermédiaire, vérifier l'option `invert_cover` de **chaque moteur** : elle a dû être activée séparément pour aligner la chambre sur le salon. Ne pas supposer que le retour chiffré est une mesure fiable. Fermer l'association et relever les identifiants et modèles **dans les données locales du Pi**, pas dans un fichier suivi du projet.
+Le champ `state` (`OPEN` / `CLOSE`) publié par Zigbee2MQTT **n'est pas fiable** avec `invert_cover`. Il peut indiquer `CLOSE` volet ouvert. Se fier à la position. `CommandService` publie donc `position` 0 ou 100 en plus de `state`.
 
-Si le moteur ne fait pas la séquence attendue, si seul le modèle de télécommande apparaît dans Zigbee2MQTT ou si l'identification du moteur échoue, s'arrêter à ce point et examiner les journaux et la notice du modèle exact. Répéter des appuis sur `R` sans savoir quel appareil est en cours d'association a déjà désassocié une télécommande du volet.
-
-### Commandes de contrôle côté Pi
-
-Depuis la racine du projet sur la Raspberry Pi, après avoir vérifié le contexte :
+Lire la position depuis le Pi :
 
 ```sh
-# Ouvrir l'association sur le coordinateur pour 254 secondes.
 docker compose exec -T mqtt mosquitto_pub -h localhost \
-  -t zigbee2mqtt/bridge/request/permit_join \
-  -m '{"time":254,"device":"Coordinator"}'
-
-# Suivre les événements Zigbee2MQTT ; renouveler la fenêtre si nécessaire.
-docker compose logs -f zigbee2mqtt
-
-# Fermer l'association à la fin.
-docker compose exec -T mqtt mosquitto_pub -h localhost \
-  -t zigbee2mqtt/bridge/request/permit_join -m '{"time":0}'
+  -t 'zigbee2mqtt/<ieee_moteur>/2/set' \
+  -m '{"read":{"cluster":"closuresWindowCovering","attributes":["currentPositionLiftPercentage"]}}'
+# résultat dans zigbee2mqtt/bridge/logging : "Read result of 'closuresWindowCovering'"
 ```
 
-Contrôler la réponse `zigbee2mqtt/bridge/response/permit_join` avant de considérer la fenêtre ouverte. Les commandes de mouvement se font sur `zigbee2mqtt/<nom_du_moteur>/set`, jamais sur le nom de la télécommande.
+## Panne : le volet ne bouge que d'un cran
 
-## Sources
+**Symptôme (Salon, 18/12/2026)** : volet fermé ; à chaque commande, depuis la télécommande ou depuis Zigbee, il bouge d'un cran puis s'arrête. Un maintien appuyé ne change rien.
 
-- [Notice Profalux de dépannage moteur CalypsHOME à partir de septembre 2021, NSAV061](https://www.profalux-pro.com/download/1.%20Notices%2C%20Plans%2C%20Technique/1.%20Volets%20roulants/3.%20Moteurs%20Commandes%20et%20Accessoires/1.%20Moteur/Moteur%20Profalux%20Zigbee/Notice%20SAV%20Moteur%20Radio%20CalypsHOME%20-%20A%20partir%20de%20Septembre%202021%20-%20NSAV061.pdf).
-- [Zigbee2MQTT : moteur Profalux MOT-C1ZxxC/F](https://www.zigbee2mqtt.io/devices/MOT-C1ZxxC_F.html).
-- [Zigbee2MQTT : télécommande Profalux MAI-ZTM20C](https://www.zigbee2mqtt.io/devices/MAI-ZTM20C.html).
-- [Zigbee2MQTT : ouverture et fermeture de l'association par MQTT](https://www.zigbee2mqtt.io/guide/usage/mqtt_topics_and_messages.html#zigbee2mqtt-bridge-request-permit-join).
+**Diagnostic depuis le Pi** : le moteur affichait 0 % (= ouvert) alors que le volet était **en bas**. Après un cran de montée, il affichait 2 % et refusait toute consigne plus haute. Ses **fins de course étaient faussées** : la butée haute était enregistrée presque en bas.
+
+Ce qui n'a **pas** marché : coupure de courant unique, changement de pile, Stop + Descente directement, séquence « 3 Stop / 3 Descente / 1 Stop » (réservée aux télécommandes Legrand), écriture de `windowCoveringMode` (refusée par le moteur).
+
+**Correction, à faire avec la télécommande Profalux du volet** (notice NSAV061, étape A puis étape 10.1 ; même chose dans la notice NB102) :
+
+1. Placer le volet un peu au-dessus du bas, idéalement à mi-hauteur.
+2. Avec un trombone, appuyer **5 fois sur `F`** au dos de la télécommande ; le voyant s'allume à chaque appui. Le volet fait **un mouvement** : les fins de course sont effacées.
+3. Appuyer sur **Descente** puis **Stop** : le volet doit descendre. S'il monte, voir l'étape B de la notice avant de continuer.
+4. Appuyer **en même temps sur Stop et Descente** et ne plus toucher à rien. Le volet fait plusieurs allers-retours puis s'arrête **en haut**.
+5. Vérifier depuis le Pi : position 0 en haut, puis une fermeture complète jusqu'à 100 et une ouverture jusqu'à 0.
+
+Tant que l'étape 4 n'est pas faite, le moteur ne réagit plus aux commandes Zigbee.
+
+## Sources officielles
+
+- [Notice de réglage moteur Zigbee, NB102](https://www.servistores.com/repository/documents/plans/Notice-reglage-Moteur-Zigbee-a-Partir-Septembre-2021.pdf) (copie revendeur ; l'URL profalux-pro.com renvoie une 404).
+- [Notice SAV moteur radio CalypsHOME, NSAV061](https://www.profalux-pro.com/download/1.%20Notices%2C%20Plans%2C%20Technique/1.%20Volets%20roulants/3.%20Moteurs%20Commandes%20et%20Accessoires/1.%20Moteur/Moteur%20Profalux%20Zigbee/Notice%20SAV%20Moteur%20Radio%20CalypsHOME%20-%20A%20partir%20de%20Septembre%202021%20-%20NSAV061.pdf). Pages 1–2 : télécommande Profalux ; pages 3–4 : Legrand Self-e.
+- [PROFA'DEP « Mon volet ne s'arrête pas au bon endroit », NDEP025](https://www.profalux-pro.com/notice/mon-volet-ne-sarrete-pas-au-bon-endroit-ndep025/).
+- SOS Poseurs Profalux : 04 50 98 78 60 (lundi au vendredi, 8h–12h et 14h–17h30).

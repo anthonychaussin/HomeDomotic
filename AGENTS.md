@@ -38,6 +38,7 @@ Détails commandes / dépannage : **README.md**.
 - Appeler des outils MCP Supabase pour « configurer le lecteur »  
 - `docker compose down -v`, supprimer des volumes, ou effacer `data/zigbee2mqtt` sans **accord explicite**  
 - `git push`, publier des images, ou déployer sans instruction claire  
+- Toucher à un volet Profalux sans avoir lu [`PROFALUX_ASSOCIATION.md`](PROFALUX_ASSOCIATION.md) ; proposer un appui sur `R` ou un reset long du moteur (perte d'association)  
 
 ## Vérifications après chaque étape
 
