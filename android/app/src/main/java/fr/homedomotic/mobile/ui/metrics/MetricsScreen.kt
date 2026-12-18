@@ -2,6 +2,8 @@ package fr.homedomotic.mobile.ui.metrics
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,24 +46,39 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
+/** Catégorie principale d'un appareil pour l'écran Mesures (null = rien à tracer). */
+private fun metricCategory(s: org.json.JSONObject): String? = when {
+    s.has("temperature") || s.has("humidity") -> "climate"
+    s.has("occupancy") || s.has("presence") -> "presence"
+    s.has("power") || s.has("energy") || s.has("current_summ_delivered") || s.has("apparent_power") ||
+        s.has("rms_current") || s.keys().asSequence().any { it.startsWith("current_tier") && it.endsWith("_summ_delivered") } -> "energy"
+    s.has("illuminance") -> "presence"
+    else -> null
+}
+
 @Composable
 fun MetricsScreen(state: MobileState, controller: MobileController) {
-    val sensors = state.devices.filter {
-        val s = it.stateJson()
-        s.has("temperature") || s.has("humidity") || s.has("illuminance") ||
-            s.has("occupancy") || s.has("presence") || s.has("power") || s.has("energy") ||
-            s.has("current_summ_delivered") || s.has("apparent_power") || s.has("rms_current") ||
-            s.keys().asSequence().any { key -> key.startsWith("current_tier") && key.endsWith("_summ_delivered") }
+    val all = state.devices.filter { metricCategory(it.stateJson()) != null }
+    // Par défaut : la température. L'électricité et la présence sont dans leurs propres catégories.
+    var category by remember {
+        mutableStateOf(
+            state.devices.firstOrNull { it.id == state.metricDevice }?.let { metricCategory(it.stateJson()) } ?: "climate"
+        )
     }
-    var deviceId by remember(sensors) { mutableStateOf(state.metricDevice ?: sensors.firstOrNull()?.id) }
+    val sensors = all.filter { metricCategory(it.stateJson()) == category }.sortedBy { it.name.lowercase() }
+    var deviceId by remember(sensors) {
+        mutableStateOf(state.metricDevice?.takeIf { id -> sensors.any { it.id == id } } ?: sensors.firstOrNull()?.id)
+    }
     var range by remember { mutableIntStateOf(24) }
     val selectedDevice = sensors.firstOrNull { it.id == deviceId }
-    val availableProperties = remember(selectedDevice?.id, selectedDevice?.state) {
+    val availableProperties = remember(selectedDevice?.id, selectedDevice?.state, category) {
         val s = selectedDevice?.stateJson() ?: return@remember emptyList()
-        val preferred = listOf(
-            "temperature", "humidity", "illuminance", "occupancy", "presence",
-            "power", "energy", "current_summ_delivered", "apparent_power", "rms_current"
-        )
+        val preferred = when (category) {
+            "climate" -> listOf("temperature", "humidity", "illuminance")
+            "presence" -> listOf("occupancy", "presence", "illuminance")
+            else -> listOf("power", "energy", "current_summ_delivered", "apparent_power", "rms_current")
+        }
+        if (category != "energy") return@remember preferred.filter { s.has(it) }
         val tiers = s.keys().asSequence()
             .filter { it.startsWith("current_tier") && it.endsWith("_summ_delivered") }
             .sorted()
@@ -76,7 +93,13 @@ fun MetricsScreen(state: MobileState, controller: MobileController) {
             property = availableProperties.first()
         }
     }
-    Heading("Mesures", "Capteurs, prises mesurées et compteur")
+    Heading("Mesures", "Température, humidité, présence et électricité")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("climate" to "Température", "presence" to "Présence", "energy" to "Électricité").forEach { (key, label) ->
+            if (all.any { metricCategory(it.stateJson()) == key })
+                FilterChip(selected = category == key, onClick = { category = key }, label = { Text(label) })
+        }
+    }
     if (sensors.isEmpty()) {
         Tile { Text("Aucun capteur de mesure disponible.", color = Soft) }
         return
@@ -90,7 +113,10 @@ fun MetricsScreen(state: MobileState, controller: MobileController) {
             FilterChip(selected = range == hours, onClick = { range = hours }, label = { Text(title) })
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (availableProperties.size > 1) Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         availableProperties.forEach { key ->
             val label = when (key) {
                 "temperature" -> "Température"

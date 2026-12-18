@@ -781,7 +781,9 @@ class MobileController(context: Context) {
         val previous = cache.list(home.id, "assignment").firstOrNull { it.data.optString("deviceId") == device.id }
         val data = JSONObject(previous?.data?.toString() ?: "{}")
             .put("deviceId", device.id).put("roomId", roomId).put("role", role)
-            .put("position", JSONArray().put(x).put(y))
+            // Même format que le web (PlanPage) : x / y dans le repère 100 × 80,2.
+            .put("x", x).put("y", y)
+        data.remove("position")
         cache.saveLocal(home.id, "assignment", data, previous?.id)
         runCatching { active?.let { cache.sync(it, home.id) } }
         update { it.copy(config = cache.list(home.id), message = "${device.name} placé sur le plan.") }

@@ -36,6 +36,8 @@ import fr.homedomotic.mobile.ConfigDocument
 import fr.homedomotic.mobile.MobileController
 import fr.homedomotic.mobile.MobileState
 import fr.homedomotic.mobile.R
+import fr.homedomotic.mobile.device.DeviceProfile
+import fr.homedomotic.mobile.ui.device.isActive
 import fr.homedomotic.mobile.ui.Heading
 import fr.homedomotic.mobile.ui.Tile
 import fr.homedomotic.mobile.ui.theme.Gold
@@ -51,6 +53,21 @@ private fun roomPoints(room: ConfigDocument): List<Pair<Float, Float>> {
     }
 }
 
+/** Position d'un appareil sur le plan : `x`/`y` (format web), ou ancien tableau `position`. */
+private fun planPoint(item: ConfigDocument): Pair<Float, Float>? {
+    val data = item.data
+    val x: Double
+    val y: Double
+    if (data.has("x") && data.has("y")) {
+        x = data.optDouble("x", -1.0); y = data.optDouble("y", -1.0)
+    } else {
+        val position = data.optJSONArray("position") ?: return null
+        x = position.optDouble(0, -1.0); y = position.optDouble(1, -1.0)
+    }
+    if (x.isNaN() || y.isNaN() || x !in 0.0..100.0 || y !in 0.0..80.2) return null
+    return x.toFloat() to y.toFloat()
+}
+
 private fun insideRoom(x: Float, y: Float, points: List<Pair<Float, Float>>): Boolean {
     var inside = false
     for (i in points.indices) {
@@ -63,7 +80,7 @@ private fun insideRoom(x: Float, y: Float, points: List<Pair<Float, Float>>): Bo
 }
 
 @Composable
-fun PlanScreen(state: MobileState, controller: MobileController) {
+fun PlanScreen(state: MobileState, controller: MobileController, onOpenDevice: (String) -> Unit = {}) {
     val rooms = state.config.filter { it.kind == "room" && !it.deleted }
     val assignments = state.config.filter { it.kind == "assignment" && !it.deleted }
     val missingRooms = setOf("Salle de bains", "Chambre", "Entrée", "Séjour-cuisine", "Terrasse") -
@@ -89,11 +106,20 @@ fun PlanScreen(state: MobileState, controller: MobileController) {
             Canvas(
                 Modifier
                     .fillMaxSize()
-                    .pointerInput(rooms, selectedDeviceId, selectedRoomId, role) {
+                    .pointerInput(rooms, assignments, selectedDeviceId, selectedRoomId, role) {
                         detectTapGestures { point ->
-                            val device = state.devices.firstOrNull { it.id == selectedDeviceId } ?: return@detectTapGestures
                             val x = (point.x / size.width * 100f).coerceIn(0f, 100f)
                             val y = (point.y / size.height * 80.2f).coerceIn(0f, 80.2f)
+                            val device = state.devices.firstOrNull { it.id == selectedDeviceId }
+                            if (device == null) {
+                                // Hors placement : toucher un point ouvre l'appareil le plus proche.
+                                val tolerance = 4f
+                                assignments.mapNotNull { a -> planPoint(a)?.let { a.data.optString("deviceId") to it } }
+                                    .minByOrNull { (_, p) -> (p.first - x) * (p.first - x) + (p.second - y) * (p.second - y) }
+                                    ?.takeIf { (_, p) -> kotlin.math.abs(p.first - x) < tolerance && kotlin.math.abs(p.second - y) < tolerance }
+                                    ?.let { (id, _) -> onOpenDevice(id) }
+                                return@detectTapGestures
+                            }
                             val room = rooms.firstOrNull { insideRoom(x, y, roomPoints(it)) }
                                 ?: rooms.firstOrNull { it.id == selectedRoomId }
                             if (room != null) {
@@ -116,14 +142,19 @@ fun PlanScreen(state: MobileState, controller: MobileController) {
                     }
                 }
                 assignments.forEach { item ->
-                    val position = item.data.optJSONArray("position") ?: return@forEach
-                    val x = position.optDouble(0, -1.0).toFloat()
-                    val y = position.optDouble(1, -1.0).toFloat()
-                    if (x in 0f..100f && y in 0f..80.2f) {
-                        val center = Offset(x / 100f * size.width, y / 80.2f * size.height)
-                        drawCircle(Color(0xFF713145), radius = 10.dp.toPx(), center = center)
-                        drawCircle(Color.White, radius = 10.dp.toPx(), center = center, style = Stroke(2.dp.toPx()))
+                    val (x, y) = planPoint(item) ?: return@forEach
+                    val device = state.devices.firstOrNull { it.id == item.data.optString("deviceId") } ?: return@forEach
+                    val profile = DeviceProfile.resolve(device, item.data.optString("role").ifBlank { null })
+                    val center = Offset(x / 100f * size.width, y / 80.2f * size.height)
+                    val fill = when {
+                        device.availability == "offline" -> Color(0xFFB04A5A)
+                        profile.isActive() -> profile.accentColor ?: Gold
+                        profile is DeviceProfile.Sensor -> Color(0xFF3E8E83)
+                        else -> Color(0xFF5A6470)
                     }
+                    val radius = if (item.data.optString("deviceId") == selectedDeviceId) 9.dp.toPx() else 7.dp.toPx()
+                    drawCircle(fill, radius = radius, center = center)
+                    drawCircle(Color.White, radius = radius, center = center, style = Stroke(1.5.dp.toPx()))
                 }
             }
         }
@@ -152,6 +183,7 @@ fun PlanScreen(state: MobileState, controller: MobileController) {
     }
     if (assignments.isNotEmpty()) Tile {
         Text("Sur le plan", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Text("Doré : allumé / ouvert · vert : capteur · rouge : hors ligne. Touchez un point pour ouvrir l’appareil.", color = Soft, fontSize = 13.sp)
         assignments.forEach { item ->
             val device = state.devices.firstOrNull { it.id == item.data.optString("deviceId") }
             val room = rooms.firstOrNull { it.id == item.data.optString("roomId") }

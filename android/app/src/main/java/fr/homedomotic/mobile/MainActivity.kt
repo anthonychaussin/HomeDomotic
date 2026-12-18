@@ -290,7 +290,7 @@ private fun HomeApp(
                                 "activity" -> ActivityScreen(state, controller)
                                 "health" -> HealthScreen(state, controller)
                                 "backup" -> BackupScreen(state, controller)
-                                "plan" -> PlanScreen(state, controller)
+                                "plan" -> PlanScreen(state, controller, onOpenDevice = { push(Screen.DeviceDetail(it)) })
                                 "energy" -> EnergyScreen(state, controller) { id -> push(Screen.DeviceDetail(id)) }
                                 "equipments" -> EquipmentsScreen(state, controller, onOpen = { push(Screen.DeviceDetail(it)) })
                                 else -> MetricsScreen(state, controller)
