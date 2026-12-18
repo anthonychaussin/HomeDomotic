@@ -126,6 +126,8 @@ class LocalApi(private val context: Context) : MobileApi {
     fun liveRun(eventKey: String): JSONObject? = runCatching {
         JSONObject(call("GET", "/api/runs/live/${java.net.URLEncoder.encode(eventKey, "UTF-8")}"))
     }.getOrNull()
+    fun automationHistory(id: String): JSONObject =
+        JSONObject(call("GET", "/api/automations/${URLEncoder.encode(id, "UTF-8")}/history"))
     fun liveRuns(): JSONArray = runCatching { JSONArray(call("GET", "/api/runs/live")) }.getOrElse { JSONArray() }
     fun decisions(limit: Int = 40): JSONArray = JSONArray(call("GET", "/api/decisions?limit=$limit"))
     fun runs(limit: Int = 40): JSONArray = JSONArray(call("GET", "/api/runs")).also { /* server returns full list; client slices */ }

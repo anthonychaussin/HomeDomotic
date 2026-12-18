@@ -53,7 +53,7 @@ public interface IConfigStore
     Task MergeAsync(ConfigItem item);
     Task<bool> BeginRunAsync(Guid automationId, string eventKey, JsonElement details);
     Task FinishRunAsync(Guid automationId, string eventKey, string status, string details);
-    Task<List<AutomationRun>> RunsAsync(int limit = 100);
+    Task<List<AutomationRun>> RunsAsync(int limit = 100, Guid? automationId = null);
     Task LogDecisionAsync(string kind, string subject, string outcome, string reason, object? details = null);
     Task<List<DecisionLog>> DecisionsAsync(int limit = 100);
     Task SetFactAsync(string key, JsonElement value);

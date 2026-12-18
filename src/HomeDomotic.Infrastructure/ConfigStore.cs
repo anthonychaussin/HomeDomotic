@@ -143,11 +143,14 @@ public sealed class ConfigStore(IConfiguration config) : IConfigStore
         cmd.Parameters.AddWithValue("status", status); cmd.Parameters.AddWithValue("details", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(details));
         await cmd.ExecuteNonQueryAsync();
     }
-    public async Task<List<AutomationRun>> RunsAsync(int limit = 100)
+    public async Task<List<AutomationRun>> RunsAsync(int limit = 100, Guid? automationId = null)
     {
         var result = new List<AutomationRun>(); await using var db = new NpgsqlConnection(Cs); await db.OpenAsync();
-        await using var cmd = new NpgsqlCommand("select automation_id,event_key,started_at,status,details::text from automation_runs order by started_at desc limit @limit", db);
-        cmd.Parameters.AddWithValue("limit", limit); await using var r = await cmd.ExecuteReaderAsync();
+        await using var cmd = new NpgsqlCommand("select automation_id,event_key,started_at,status,details::text from automation_runs" +
+            (automationId is null ? "" : " where automation_id=@id") + " order by started_at desc limit @limit", db);
+        cmd.Parameters.AddWithValue("limit", limit);
+        if (automationId is not null) cmd.Parameters.AddWithValue("id", automationId.Value);
+        await using var r = await cmd.ExecuteReaderAsync();
         while (await r.ReadAsync()) result.Add(new(r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateTimeOffset>(2), r.GetString(3), r.GetString(4)));
         return result;
     }

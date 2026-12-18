@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace HomeDomotic.Application;
 
 public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, CommandService commands,
-    IApplicationLog log, IAutomationEventBus events, CurrentRoomService currentRoom, RunProgressTracker progress)
+    IApplicationLog log, IAutomationEventBus events, CurrentRoomService currentRoom, RunProgressTracker progress,
+    AutomationHistoryBuffer history)
 {
     private readonly SemaphoreSlim executionGate = new(1);
     private readonly EastWindowProtection eastWindow = new(config, store);
@@ -38,7 +39,8 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
 
     private const string WaitPrefix = "wait:";
 
-    private static bool IsLegacyPresenceLightingRule(string? name) =>
+    /// <summary>Anciennes routines présence neutralisées (remplacées par la pièce courante) : jamais exécutées.</summary>
+    public static bool IsLegacyPresenceLightingRule(string? name) =>
         !string.IsNullOrWhiteSpace(name) &&
         (name.Contains("pièce active", StringComparison.OrdinalIgnoreCase) ||
          name.Contains("piece active", StringComparison.OrdinalIgnoreCase) ||
@@ -56,7 +58,13 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         var context = new EvaluationContext(store);
         foreach (var (id, rule) in await config.RulesAsync())
         {
-            if (!rule.Enabled || !rule.Triggers.Any(t => TriggerMatches(t, e)) || !await ConditionsMatchAsync(rule.Conditions, e.At, context)) continue;
+            if (!rule.Enabled || !rule.Triggers.Any(t => TriggerMatches(t, e))) continue;
+            var blocked = await ConditionExplainer.FirstFailingAsync(rule.Conditions, p => PredicateMatchesAsync(p, e.At, context));
+            if (blocked is not null)
+            {
+                history.RecordBlocked(id, e.At, e.Kind, blocked.Path, blocked.Kind);
+                continue;
+            }
             // Neutralise les anciennes routines présence (remplacées par current-room).
             if (IsLegacyPresenceLightingRule(rule.Name)) continue;
             if (e.Kind == "network.quiet_departure" && !await DepartureStillCurrentAsync(e)) continue;
@@ -474,7 +482,11 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
     {
         var rule = AutomationRule.Parse(request.Scenario);
         var trigger = rule.Triggers.Any(t => TriggerMatches(t, request.Event));
-        var conditions = trigger && await ConditionsMatchAsync(rule.Conditions, request.Event.At, new EvaluationContext(store));
+        var simContext = new EvaluationContext(store, request.Event);
+        var blocked = trigger
+            ? await ConditionExplainer.FirstFailingAsync(rule.Conditions, p => PredicateMatchesAsync(p, request.Event.At, simContext))
+            : null;
+        var conditions = trigger && blocked is null;
         object? thermalEstimate = null;
         if (rule.ThermalPlan is { } plan)
         {
@@ -575,6 +587,8 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         {
             triggerMatched = trigger,
             conditionsMatched = conditions,
+            blockedBy = blocked?.Path,
+            blockedKind = blocked?.Kind,
             actions = previews,
             thermalEstimate
         };

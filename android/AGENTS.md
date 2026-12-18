@@ -14,7 +14,7 @@ Application native Kotlin dans `app/`, à ouvrir depuis ce dossier dans Android 
 - `device/DeviceProfile.kt` et `CapabilityAccess.kt` : résolution objet Light / Sensor / Cover / Switch / Remote / Generic à partir des capacités, de l'état et du rôle d'affectation. `DeviceRoles` aligne les libellés web (`remote` = télécommande masquée de l'Accueil). Pas d'écran dédié par appareil.
 - `ui/controls/` : panneaux partagés (`LightControls`, `CoverControls`, `SensorReadings`, `GenericControls`, `ColorControls`).
 - `ui/device/` : carte (icône Material selon l'état, spinner en attente), `DeviceActions.kt` (`primaryAction`, `deviceIcon`), sheet, détail (édition du type via `setDeviceRole`).
-- `ScenarioScreen.kt` : grille sans archivés par défaut, pastilles déclencheur humaines, détail visuel (pas de dump JSON), actions icônes ; éditeur guidé avec `wait.event`. `ScenarioLabels.kt` aligne les libellés sur le web. `MobileController.kt` : réseau, cache, commandes, `setRoomLights`, `setDeviceRole`, `duplicateScenario`.
+- `ScenarioScreen.kt` : liste (phrase résumé, filtres, activer, lancer) et détail plein écran (timeline éditable, test, historique, barre d'enregistrement). Le paquet `scenario/` porte l'éditeur piloté par `assets/scenario-steps.json` : `ScenarioCatalog` (chargement, `newStep`, alias de champ), `ScenarioModel` (arbre JSON sans perte, normalisation, `wait.event` simple/`awaitAny`, validation aux bornes du catalogue), `ScenarioSentence` (phrases), `ScenarioFields` (champs guidés), `ScenarioEditor` (feuilles d'étape, arbre de conditions, timeline, historique, événement de test). Ces fichiers sont le miroir de `web/src/scenarios/` : garder les deux alignés. `ScenarioDraftValidator` délègue au catalogue. `MobileController` : `saveScenario` (rappel avec l'id), `loadScenarioHistory` (API locale seulement), `simulateScenario`, `duplicateScenario`.
 - Accueil et pièce : un clic sur l'icône bascule Light / Switch / Cover (`primaryAction`), le reste de la carte ouvre le détail.
 - `AdvancedActivity.kt` : outils legacy (JSON, scénarios guidés complets, historique capteur).
 - `app/build.gradle.kts` lit `mobile-config.properties` pour `BuildConfig.SUPABASE_URL` et `BuildConfig.SUPABASE_PUBLISHABLE_KEY`.
@@ -29,4 +29,4 @@ Application native Kotlin dans `app/`, à ouvrir depuis ce dossier dans Android 
 
 ## Vérifier une modification
 
-Depuis `android/`, exécuter `./gradlew.bat assembleDebug` sous Windows avec JDK 17 ou supérieur et SDK Android 37. Les parcours de connexion et de commande exigent un projet Supabase de test avec la colonne `devices.capabilities` ; une compilation seule ne valide pas les politiques RLS.
+Depuis `android/`, exécuter `./gradlew.bat testDebugUnitTest assembleDebug` sous Windows avec JDK 17 ou supérieur et SDK Android 37. Les parcours de connexion et de commande exigent un projet Supabase de test avec la colonne `devices.capabilities` ; une compilation seule ne valide pas les politiques RLS.

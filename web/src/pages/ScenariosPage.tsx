@@ -1,738 +1,580 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { api, type ConfigItem } from "../lib/api";
-import { normalizeProfile, optionsForSlot, type ApiDeviceProfile, type ScenarioSlotOption } from "../lib/deviceProfile";
 import { createRequestId } from "../lib/requestId";
 import { useHomeData } from "../hooks/useHomeData";
-import { Btn, Card, Field, Input, Muted, PageTitle, Select } from "../ui/primitives";
+import { Btn, Card, Input, Muted, PageTitle, Seg } from "../ui/primitives";
 import { RunProgressPanel } from "../components/RunProgressPanel";
+import { ScenarioEnvProvider, useCatalog, useScenarioEnv } from "../scenarios/context";
+import { ScenarioTimeline } from "../scenarios/ScenarioTimeline";
+import { ScenarioHistory, liveMarks, useScenarioHistory } from "../scenarios/ScenarioHistory";
+import { Sheet } from "../scenarios/Sheet";
+import { buildSimEvent } from "../scenarios/simulate";
+import {
+  actionsOf,
+  clone,
+  conditionAt,
+  conditionsOf,
+  emptyScenario,
+  isArchived,
+  isManual,
+  normalizeForSave,
+  triggersOf,
+  validateScenario,
+  type ConditionPath,
+  type Scenario,
+} from "../scenarios/model";
+import { conditionSentence, scenarioSummary, stepSentence } from "../scenarios/sentence";
+import type { Step } from "../scenarios/catalog";
 
-type Draft = {
-  id?: string;
-  name: string;
-  enabled: boolean;
-  trigger: string;
-  deviceId: string;
-  property: string;
-  value: string;
-  time: string;
-  profile: string;
-  offset: number;
-  condition: string;
-  conditionDeviceId: string;
-  conditionProperty: string;
-  conditionOperator: string;
-  conditionValue: string;
-  waitEnabled: boolean;
-  waitKind: string;
-  waitDeviceId: string;
-  waitProperty: string;
-  waitOperator: string;
-  waitValue: string;
-  waitTimeout: number;
-  waitOnTimeout: string;
-  action: string;
-  actionDeviceId: string;
-  actionProperty: string;
-  actionValue: string;
-  actionRoomId: string;
-  actionState: string;
-};
-
-const emptyDraft = (): Draft => ({
-  name: "",
-  enabled: true,
-  trigger: "device.changed",
-  deviceId: "",
-  property: "occupancy",
-  value: "true",
-  time: "18:00",
-  profile: "all",
-  offset: 0,
-  condition: "none",
-  conditionDeviceId: "",
-  conditionProperty: "illuminance",
-  conditionOperator: "lt",
-  conditionValue: "50",
-  waitEnabled: false,
-  waitKind: "device.changed",
-  waitDeviceId: "",
-  waitProperty: "occupancy",
-  waitOperator: "eq",
-  waitValue: "true",
-  waitTimeout: 120,
-  waitOnTimeout: "abort",
-  action: "device.set",
-  actionDeviceId: "",
-  actionProperty: "state",
-  actionValue: '"ON"',
-  actionRoomId: "",
-  actionState: "ON",
-});
-
-function parseJson(text: string) {
-  return JSON.parse(text);
-}
-
-function buildScenario(d: Draft) {
-  const trigger: Record<string, unknown> =
-    d.trigger === "device.changed"
-      ? { kind: "device.changed", deviceId: d.deviceId, property: d.property, value: parseJson(d.value) }
-      : d.trigger === "clock.at"
-        ? { kind: "clock.at", time: d.time, profile: d.profile }
-        : { kind: d.trigger, offsetMinutes: d.offset };
-  const conditions =
-    d.condition === "none"
-      ? []
-      : [
-          {
-            kind: "device.value",
-            deviceId: d.conditionDeviceId,
-            property: d.conditionProperty,
-            operator: d.conditionOperator,
-            value: parseJson(d.conditionValue),
-          },
-        ];
-  const actions: Record<string, unknown>[] = [];
-  if (d.waitEnabled) {
-    actions.push({
-      kind: "await",
-      awaitKind: d.waitKind,
-      deviceId: d.waitDeviceId || undefined,
-      property: d.waitProperty,
-      operator: d.waitOperator,
-      value: parseJson(d.waitValue),
-      timeoutMinutes: d.waitTimeout,
-      onTimeout: d.waitOnTimeout,
-    });
-  }
-  if (d.action === "device.set") {
-    actions.push({ kind: "device.set", deviceId: d.actionDeviceId, property: d.actionProperty, value: parseJson(d.actionValue) });
-  } else if (d.action === "room.lights") {
-    actions.push({ kind: "room.lights", roomId: d.actionRoomId, state: d.actionState });
-  } else {
-    actions.push({ kind: "home.lights.off" });
-  }
-  return { name: d.name.trim(), enabled: d.enabled, trigger, conditions, actions };
-}
+const NEW = "nouveau";
 
 export function ScenariosPage() {
+  const catalog = useCatalog();
+  if (catalog.error) return <Muted>Catalogue des scénarios indisponible : {String((catalog.error as Error).message)}</Muted>;
+  if (!catalog.data) return <Muted>Chargement…</Muted>;
+  return (
+    <ScenarioEnvProvider catalog={catalog.data}>
+      <ScenariosRouter />
+    </ScenarioEnvProvider>
+  );
+}
+
+function ScenariosRouter() {
+  const [params, setParams] = useSearchParams();
+  const selected = params.get("s");
+  const template = params.get("modele");
+  const open = (id: string | null, extra: Record<string, string> = {}) => {
+    const next = new URLSearchParams();
+    if (id) next.set("s", id);
+    for (const [k, v] of Object.entries(extra)) next.set(k, v);
+    setParams(next);
+    window.scrollTo({ top: 0 });
+  };
+  return selected ? <ScenarioDetail key={selected + (template || "")} id={selected} template={template} open={open} /> : <ScenarioList open={open} />;
+}
+
+// ── Liste ───────────────────────────────────────────────────────────────────
+
+type Filter = "active" | "all" | "off" | "archived";
+
+function ScenarioList({ open }: { open: (id: string | null, extra?: Record<string, string>) => void }) {
   const data = useHomeData();
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
-  const [sim, setSim] = useState("");
-  const [err, setErr] = useState("");
-  const [json, setJson] = useState("");
-  const [presets, setPresets] = useState<{ id: string; name: string; description?: string; template?: unknown }[]>([]);
+  const env = useScenarioEnv();
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
   const [runMsg, setRunMsg] = useState("");
-  const [showArchived, setShowArchived] = useState(false);
-  const [waitingIds, setWaitingIds] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    api<typeof presets>("presets")
-      .then(setPresets)
-      .catch(() => setPresets([]));
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    async function loadRuns() {
-      try {
-        const runs = await api<{ automationId?: string; status?: string; startedAt?: string }[]>("runs");
-        if (!alive) return;
-        const waiting = new Set<string>();
-        for (const r of runs || []) {
-          if (r.status === "waiting" && r.automationId) waiting.add(r.automationId);
-        }
-        setWaitingIds(waiting);
-      } catch {
-        /* ignore */
-      }
-    }
-    void loadRuns();
-    const t = window.setInterval(loadRuns, 8000);
-    return () => {
-      alive = false;
-      window.clearInterval(t);
-    };
-  }, []);
-
-  const deviceOptions = useMemo(() => data.devices.map((d) => ({ id: d.id, name: d.name })), [data.devices]);
-  const profilesQ = useQuery({
-    queryKey: ["device-profiles"],
-    queryFn: async () => {
-      const list = (await api<Record<string, unknown>[]>("devices/profiles")) || [];
-      const map = new Map<string, ApiDeviceProfile>();
-      for (const raw of list) {
-        const p = normalizeProfile(raw);
-        map.set(p.deviceId, p);
-      }
-      return map;
-    },
-  });
-  const profileOf = (id: string) => profilesQ.data?.get(id);
-  const archivedCount = data.scenarios.filter((s) => String(s.data.name || "").startsWith("[archivé]")).length;
-  const visible = data.scenarios.filter((s) => showArchived || !String(s.data.name || "").startsWith("[archivé]"));
-
-  const [advancedProps, setAdvancedProps] = useState(false);
-
-  function loadScenario(item: ConfigItem) {
-    const d = emptyDraft();
-    d.id = item.id;
-    d.name = String(item.data.name || "");
-    d.enabled = item.data.enabled !== false;
-    const t = (item.data.trigger || {}) as Record<string, unknown>;
-    d.trigger = String(t.kind || "device.changed");
-    d.deviceId = String(t.deviceId || "");
-    d.property = String(t.property || "occupancy");
-    d.value = JSON.stringify(t.value ?? true);
-    d.time = String(t.time || "18:00");
-    d.profile = String(t.profile || "all");
-    d.offset = Number(t.offsetMinutes || 0);
-    const cond = ((item.data.conditions as unknown[]) || [])[0] as Record<string, unknown> | undefined;
-    if (cond) {
-      d.condition = "device.value";
-      d.conditionDeviceId = String(cond.deviceId || "");
-      d.conditionProperty = String(cond.property || "");
-      d.conditionOperator = String(cond.operator || "eq");
-      d.conditionValue = JSON.stringify(cond.value ?? true);
-    }
-    const acts = (item.data.actions as Record<string, unknown>[]) || [];
-    const wait = acts.find((a) => a.kind === "await");
-    if (wait) {
-      d.waitEnabled = true;
-      d.waitKind = String(wait.awaitKind || wait.kind || "device.changed");
-      d.waitDeviceId = String(wait.deviceId || "");
-      d.waitProperty = String(wait.property || "occupancy");
-      d.waitOperator = String(wait.operator || "eq");
-      d.waitValue = JSON.stringify(wait.value ?? true);
-      d.waitTimeout = Number(wait.timeoutMinutes || 120);
-      d.waitOnTimeout = String(wait.onTimeout || "abort");
-    }
-    const act = acts.find((a) => a.kind !== "await") || acts[0];
-    if (act) {
-      d.action = String(act.kind || "device.set");
-      d.actionDeviceId = String(act.deviceId || "");
-      d.actionProperty = String(act.property || "state");
-      d.actionValue = JSON.stringify(act.value ?? "ON");
-      d.actionRoomId = String(act.roomId || "");
-      d.actionState = String(act.state || "ON");
-    }
-    setDraft(d);
-    setJson(JSON.stringify(item.data, null, 2));
-    setErr("");
-    setSim("");
-  }
-
-  async function save() {
-    setErr("");
-    try {
-      const dataBody = buildScenario(draft);
-      if (!dataBody.name) throw Error("Nom requis");
-      if (draft.id) await api(`config/${draft.id}`, "PUT", { kind: "automation", data: dataBody });
-      else await api("config", "POST", { kind: "automation", data: dataBody });
-      data.refresh();
-      setSim("Enregistré");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Erreur");
-    }
-  }
-
-  async function simulate() {
-    setErr("");
-    try {
-      const result = await api("simulate", "POST", { scenario: buildScenario(draft) });
-      setSim(JSON.stringify(result, null, 2));
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Erreur");
-    }
-  }
-
   const [liveKey, setLiveKey] = useState<string | null>(null);
+  const runs = useQuery({
+    queryKey: ["runs"],
+    queryFn: () => api<{ automationId?: string; status?: string }[]>("runs"),
+    refetchInterval: 8000,
+  });
+  const presets = useQuery({
+    queryKey: ["presets"],
+    queryFn: () => api<{ id: string; name: string; description?: string }[]>("presets"),
+    staleTime: Infinity,
+  });
+  const waiting = useMemo(() => new Set((runs.data || []).filter((r) => r.status === "waiting").map((r) => r.automationId)), [runs.data]);
 
-  async function runManual(id: string, editedAt?: string, name?: string) {
+  const items = data.scenarios
+    .map((item) => ({ item, s: item.data as Scenario }))
+    .filter(({ s }) => {
+      if (filter === "archived") return isArchived(s);
+      if (isArchived(s)) return false;
+      if (filter === "active") return s.enabled !== false;
+      if (filter === "off") return s.enabled === false;
+      return true;
+    })
+    .map((x) => ({ ...x, summary: scenarioSummary(env.catalog, x.s, env.names) }))
+    .filter(({ s, summary }) => {
+      const q = query.trim().toLowerCase();
+      return !q || String(s.name || "").toLowerCase().includes(q) || summary.toLowerCase().includes(q);
+    })
+    .sort((a, b) => String(a.s.name).localeCompare(String(b.s.name), "fr"));
+
+  async function toggle(item: ConfigItem) {
+    const next = normalizeForSave({ ...(item.data as Scenario), enabled: item.data.enabled === false });
+    await api(`config/${item.id}`, "PUT", { kind: "automation", data: next });
+    data.refresh();
+  }
+
+  async function run(item: ConfigItem) {
     try {
       const requestId = createRequestId();
-      const result = await api<{ status?: string; eventKey?: string; runId?: string }>(`automations/${id}/run`, "POST", {
-        requestId,
-        expectedEditedAt: editedAt,
-      });
-      const status = result?.status;
+      const result = await api<{ status?: string; eventKey?: string; runId?: string }>(`automations/${item.id}/run`, "POST", { requestId, expectedEditedAt: item.editedAt });
       setLiveKey(result?.eventKey || result?.runId || `manual:${requestId}`);
-      setRunMsg(
-        status === "waiting"
-          ? `« ${name || "Scénario"} » en attente d’un événement.`
-          : status === "aborted"
-            ? "Scénario interrompu : conditions non réunies."
-            : status === "already_started"
-              ? "Demande déjà prise en compte."
-              : `« ${name || "Scénario"} » lancé.`
-      );
-      data.refresh();
+      setRunMsg(`« ${String(item.data.name)} » lancé.`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Erreur");
+      setRunMsg(e instanceof Error ? e.message : "Erreur");
     }
-  }
-
-  async function toggleEnabled(item: ConfigItem) {
-    const next = { ...item.data, enabled: item.data.enabled === false };
-    await api(`config/${item.id}`, "PUT", { kind: "automation", data: next });
-    data.refresh();
-  }
-
-  /** Pas d’endpoint stop dédié : désactiver coupe les attentes / déclenchements. */
-  async function stopScenario(item: ConfigItem) {
-    const next = { ...item.data, enabled: false };
-    await api(`config/${item.id}`, "PUT", { kind: "automation", data: next });
-    setRunMsg(`« ${String(item.data.name || "Scénario")} » arrêté (désactivé).`);
-    data.refresh();
-  }
-
-  function patch(p: Partial<Draft>) {
-    setDraft((d) => ({ ...d, ...p }));
   }
 
   return (
     <div>
       <PageTitle title="Scénarios">
-        {runMsg ? <Muted>{runMsg}</Muted> : null}
+        <Muted>Ce que la maison fait toute seule. Touchez un scénario pour voir et modifier chaque étape.</Muted>
       </PageTitle>
+      {runMsg ? <p className="text-sm text-[var(--muted)]">{runMsg}</p> : null}
       <RunProgressPanel eventKey={liveKey} active />
-      {archivedCount ? (
-        <label className="flex items-center gap-2 mb-3 text-sm text-[var(--muted)]">
-          <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-          Voir les archivés ({archivedCount})
-        </label>
-      ) : null}
-      <div className="grid gap-3 mb-6">
-        {visible.map((s) => {
-          const enabled = s.data.enabled !== false;
-          const waiting = waitingIds.has(s.id);
-          const manual = (s.data.trigger as { kind?: string } | undefined)?.kind === "manual.only";
+      <div className="flex flex-wrap gap-2 items-center mb-3">
+        <Btn onClick={() => open(NEW)}>+ Nouveau scénario</Btn>
+        {presets.data?.length ? (
+          <select
+            className="min-h-11 px-3 rounded-xl bg-transparent border border-[var(--line)] text-[var(--muted)]"
+            value=""
+            onChange={(e) => e.target.value && open(NEW, { modele: e.target.value })}
+          >
+            <option value="">Partir d’un modèle…</option>
+            {presets.data.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap gap-2 items-start">
+        <Input className="max-w-xs mb-2.5" placeholder="Rechercher (nom, appareil, pièce…)" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Seg
+          value={filter}
+          onChange={(v) => setFilter(v as Filter)}
+          options={[
+            { id: "all", label: "Tous" },
+            { id: "active", label: "Actifs" },
+            { id: "off", label: "Désactivés" },
+            { id: "archived", label: "Archivés" },
+          ]}
+        />
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        {items.map(({ item, s, summary }) => {
+          const enabled = s.enabled !== false;
+          const isWaiting = waiting.has(item.id);
           return (
-            <Card key={s.id} className={`flex flex-wrap items-center gap-3 justify-between ${enabled ? "" : "opacity-70"}`}>
-              <button type="button" className="text-left bg-transparent border-0 text-[var(--text)] p-0 cursor-pointer min-w-0 flex-1" onClick={() => loadScenario(s)}>
-                <strong className="block">{String(s.data.name)}</strong>
-                <Muted>
-                  {enabled ? "Actif" : "Désactivé"}
-                  {waiting ? " · en attente…" : ""}
-                </Muted>
-              </button>
-              <div className="flex flex-wrap gap-2">
-                <Btn variant="ghost" onClick={() => toggleEnabled(s)}>
-                  {enabled ? "Désactiver" : "Activer"}
-                </Btn>
-                {manual && enabled ? (
-                  <Btn variant="ghost" onClick={() => runManual(s.id, s.editedAt, String(s.data.name || ""))}>
-                    Lancer
-                  </Btn>
-                ) : null}
-                {waiting || (manual && enabled) ? (
-                  <Btn variant="ghost" onClick={() => stopScenario(s)}>
-                    Arrêter
-                  </Btn>
-                ) : null}
-                <Btn variant="ghost" onClick={() => loadScenario(s)}>
-                  Éditer
-                </Btn>
-                <Btn
-                  variant="danger"
-                  onClick={async () => {
-                    await api(`config/${s.id}`, "DELETE");
-                    data.refresh();
-                  }}
-                >
-                  Supprimer
-                </Btn>
+            <Card key={item.id} className={`flex flex-col gap-2 ${enabled ? "" : "opacity-65"}`}>
+              <div className="flex items-start gap-3">
+                <button type="button" className="flex-1 min-w-0 text-left bg-transparent border-0 p-0 text-[var(--text)] cursor-pointer" onClick={() => open(item.id)}>
+                  <strong className="block text-lg leading-snug">{String(s.name || "Sans nom")}</strong>
+                  <span className="flex flex-wrap gap-1.5 mt-1 text-xs">
+                    <Chip tone={enabled ? "on" : "off"}>{enabled ? "Actif" : "Désactivé"}</Chip>
+                    {isWaiting ? <Chip tone="wait">⏳ En attente</Chip> : null}
+                    {isManual(s) ? <Chip tone="off">Manuel</Chip> : null}
+                    <Chip tone="off">
+                      {triggersOf(s).length} décl. · {actionsOf(s).length} action{actionsOf(s).length > 1 ? "s" : ""}
+                    </Chip>
+                  </span>
+                </button>
+                <Switch checked={enabled} label={enabled ? "Désactiver" : "Activer"} onChange={() => toggle(item)} />
               </div>
+              <button type="button" className="text-left bg-transparent border-0 p-0 text-sm text-[var(--muted)] cursor-pointer line-clamp-3" onClick={() => open(item.id)}>
+                {summary}
+              </button>
+              {isManual(s) && enabled ? (
+                <div>
+                  <Btn variant="ghost" className="min-h-9" onClick={() => run(item)}>
+                    ▶ Lancer
+                  </Btn>
+                </div>
+              ) : null}
             </Card>
           );
         })}
-        {!visible.length ? <Muted>Aucun scénario</Muted> : null}
       </div>
-
-      <Card className="mb-4">
-        <div className="flex flex-wrap justify-between gap-3 items-start mb-4">
-          <div>
-            <p className="m-0 text-[var(--accent)] text-xs font-extrabold tracking-widest uppercase">Éditeur</p>
-            <h2 className="mt-1 mb-0 text-xl">Quand · Si · Alors</h2>
-          </div>
-          <Btn
-            variant="ghost"
-            onClick={() => {
-              setDraft(emptyDraft());
-              setJson("");
-              setSim("");
-            }}
-          >
-            Nouveau
-          </Btn>
-        </div>
-        <Field label="Nom">
-          <Input value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="Allumer le salon" />
-        </Field>
-        <label className="flex items-center gap-2 mb-4 text-sm">
-          <input type="checkbox" checked={draft.enabled} onChange={(e) => patch({ enabled: e.target.checked })} />
-          Activer après enregistrement
-        </label>
-
-        <section className="mb-4 p-4 rounded-2xl border border-[var(--line)] bg-[#2b1b2a]">
-          <h3 className="mt-0">1 · Quand</h3>
-          <Field label="Événement">
-            <Select value={draft.trigger} onChange={(e) => patch({ trigger: e.target.value })}>
-              <option value="device.changed">Un appareil change</option>
-              <option value="clock.at">À une heure donnée</option>
-              <option value="sunrise">Au lever du soleil</option>
-              <option value="sunset">Au coucher du soleil</option>
-            </Select>
-          </Field>
-          {draft.trigger === "device.changed" ? (
-            <GuidedDeviceProperty
-              devices={deviceOptions}
-              deviceId={draft.deviceId}
-              property={draft.property}
-              value={draft.value}
-              slot="trigger"
-              profile={profileOf(draft.deviceId)}
-              advanced={advancedProps}
-              onDevice={(deviceId) => {
-                const opts = optionsForSlot(profileOf(deviceId), "trigger");
-                const first = opts[0];
-                patch({
-                  deviceId,
-                  property: first?.property || "",
-                  value: first?.defaultValue || draft.value,
-                });
-              }}
-              onProperty={(property, opt) =>
-                patch({ property, value: opt?.defaultValue || draft.value, trigger: opt?.kind || "device.changed" })
-              }
-              onValue={(value) => patch({ value })}
-            />
-          ) : null}
-          {draft.trigger === "clock.at" ? (
-            <>
-              <Field label="Heure">
-                <Input type="time" value={draft.time} onChange={(e) => patch({ time: e.target.value })} />
-              </Field>
-              <Field label="Jours">
-                <Select value={draft.profile} onChange={(e) => patch({ profile: e.target.value })}>
-                  <option value="all">Tous les jours</option>
-                  <option value="weekday">Semaine</option>
-                  <option value="weekend">Week-end</option>
-                </Select>
-              </Field>
-            </>
-          ) : null}
-          {draft.trigger === "sunrise" || draft.trigger === "sunset" ? (
-            <Field label="Décalage (minutes)">
-              <Input type="number" value={draft.offset} onChange={(e) => patch({ offset: Number(e.target.value) })} />
-            </Field>
-          ) : null}
-        </section>
-
-        <section className="mb-4 p-4 rounded-2xl border border-dashed border-[#91576b] bg-[#2b1b2a]">
-          <h3 className="mt-0">2 · Si</h3>
-          <Field label="Vérification">
-            <Select value={draft.condition} onChange={(e) => patch({ condition: e.target.value })}>
-              <option value="none">Sans condition</option>
-              <option value="device.value">Une mesure correspond</option>
-            </Select>
-          </Field>
-          {draft.condition !== "none" ? (
-            <>
-              <GuidedDeviceProperty
-                devices={deviceOptions}
-                deviceId={draft.conditionDeviceId}
-                property={draft.conditionProperty}
-                value={draft.conditionValue}
-                slot="condition"
-                profile={profileOf(draft.conditionDeviceId)}
-                advanced={advancedProps}
-                onDevice={(conditionDeviceId) => {
-                  const opts = optionsForSlot(profileOf(conditionDeviceId), "condition");
-                  const first = opts[0];
-                  patch({
-                    conditionDeviceId,
-                    conditionProperty: first?.property || "",
-                    conditionValue: first?.defaultValue || draft.conditionValue,
-                    conditionOperator: first?.operators?.[0] || "eq",
-                  });
-                }}
-                onProperty={(conditionProperty, opt) =>
-                  patch({
-                    conditionProperty,
-                    conditionValue: opt?.defaultValue || draft.conditionValue,
-                    conditionOperator: opt?.operators?.[0] || draft.conditionOperator,
-                  })
-                }
-                onValue={(conditionValue) => patch({ conditionValue })}
-              />
-              <Field label="Comparaison">
-                <Select value={draft.conditionOperator} onChange={(e) => patch({ conditionOperator: e.target.value })}>
-                  {(optionsForSlot(profileOf(draft.conditionDeviceId), "condition").find((o) => o.property === draft.conditionProperty)
-                    ?.operators || ["eq", "lt", "gt"]).map((op) => (
-                    <option key={op} value={op}>
-                      {opLabel(op)}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            </>
-          ) : null}
-        </section>
-
-        <section className="mb-4 p-4 rounded-2xl border border-[#bb5268] bg-[#2b1b2a]">
-          <h3 className="mt-0">3 · Alors</h3>
-          <label className="flex items-center gap-2 mb-3 text-sm">
-            <input type="checkbox" checked={draft.waitEnabled} onChange={(e) => patch({ waitEnabled: e.target.checked })} />
-            Attendre un événement avant l’action
-          </label>
-          {draft.waitEnabled ? (
-            <>
-              <Field label="Attente">
-                <Select value={draft.waitKind} onChange={(e) => patch({ waitKind: e.target.value })}>
-                  <option value="device.changed">Un appareil change</option>
-                  <option value="return.motion">Passage (présence retour)</option>
-                  <option value="network.enter">Arrivée réseau</option>
-                  <option value="network.leave">Départ réseau</option>
-                  <option value="light.turned_on">Lumière allumée</option>
-                </Select>
-              </Field>
-              <Field label="Délai max (minutes)">
-                <Input type="number" value={draft.waitTimeout} onChange={(e) => patch({ waitTimeout: Number(e.target.value) })} />
-              </Field>
-            </>
-          ) : null}
-          <Field label="Action">
-            <Select value={draft.action} onChange={(e) => patch({ action: e.target.value })}>
-              <option value="device.set">Commander un appareil</option>
-              <option value="room.lights">Éclairage d’une pièce</option>
-              <option value="home.lights.off">Éteindre toutes les lumières</option>
-            </Select>
-          </Field>
-          {draft.action === "device.set" ? (
-            <GuidedDeviceProperty
-              devices={deviceOptions}
-              deviceId={draft.actionDeviceId}
-              property={draft.actionProperty}
-              value={draft.actionValue}
-              slot="action"
-              profile={profileOf(draft.actionDeviceId)}
-              advanced={advancedProps}
-              onDevice={(actionDeviceId) => {
-                const opts = optionsForSlot(profileOf(actionDeviceId), "action");
-                const first = opts[0];
-                patch({
-                  actionDeviceId,
-                  actionProperty: first?.property || "",
-                  actionValue: first?.defaultValue || draft.actionValue,
-                });
-              }}
-              onProperty={(actionProperty, opt) =>
-                patch({ actionProperty, actionValue: opt?.defaultValue || draft.actionValue })
-              }
-              onValue={(actionValue) => patch({ actionValue })}
-            />
-          ) : null}
-          {draft.action === "room.lights" ? (
-            <>
-              <Field label="Pièce">
-                <Select value={draft.actionRoomId} onChange={(e) => patch({ actionRoomId: e.target.value })}>
-                  <option value="">—</option>
-                  {data.rooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {String(r.data.name)}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="État">
-                <Select value={draft.actionState} onChange={(e) => patch({ actionState: e.target.value })}>
-                  <option value="ON">Allumer</option>
-                  <option value="OFF">Éteindre</option>
-                </Select>
-              </Field>
-            </>
-          ) : null}
-        </section>
-
-        <label className="flex items-center gap-2 mb-3 text-sm text-[var(--muted)]">
-          <input type="checkbox" checked={advancedProps} onChange={(e) => setAdvancedProps(e.target.checked)} />
-          Mode avancé (saisie libre du nom de propriété)
-        </label>
-        {err ? <p className="text-[var(--danger)]">{err}</p> : null}
-        <div className="flex flex-wrap gap-2">
-          <Btn variant="ghost" onClick={simulate}>
-            Simuler
-          </Btn>
-          <Btn onClick={save}>Enregistrer</Btn>
-        </div>
-        {sim ? <pre className="mt-3 whitespace-pre-wrap text-sm text-[#ffd5dc]">{sim}</pre> : null}
-      </Card>
-
-      <details className="mb-4">
-        <summary className="font-bold cursor-pointer mb-2">Modèles</summary>
-        <Card>
-          <Field label="Modèle">
-            <Select
-              onChange={(e) => {
-                const p = presets.find((x) => x.id === e.target.value);
-                if (!p?.template) return;
-                setJson(JSON.stringify(p.template, null, 2));
-              }}
-            >
-              <option value="">—</option>
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </Card>
-      </details>
-
-      <details>
-        <summary className="font-bold cursor-pointer mb-2">Éditeur JSON</summary>
-        <Card>
-          <textarea
-            className="w-full min-h-[210px] p-3 rounded-[10px] bg-[#1e151e] border border-[#73505d] text-[#ffd5dc] font-mono text-sm"
-            value={json}
-            onChange={(e) => setJson(e.target.value)}
-            spellCheck={false}
-          />
-          <div className="flex flex-wrap gap-2 mt-2">
-            <Btn
-              onClick={async () => {
-                try {
-                  const body = JSON.parse(json);
-                  if (draft.id) await api(`config/${draft.id}`, "PUT", { kind: "automation", data: body });
-                  else await api("config", "POST", { kind: "automation", data: body });
-                  data.refresh();
-                } catch (e) {
-                  setErr(e instanceof Error ? e.message : "JSON invalide");
-                }
-              }}
-            >
-              Enregistrer JSON
-            </Btn>
-          </div>
-        </Card>
-      </details>
+      {!items.length ? <Muted>Aucun scénario pour ce filtre.</Muted> : null}
     </div>
   );
 }
 
-function opLabel(op: string) {
-  return (
-    {
-      eq: "Égale à",
-      neq: "Différente de",
-      lt: "Inférieure à",
-      lte: "Inférieure ou égale",
-      gt: "Supérieure à",
-      gte: "Supérieure ou égale",
-    } as Record<string, string>
-  )[op] || op;
+function Chip({ tone, children }: { tone: "on" | "off" | "wait" | "warn"; children: ReactNode }) {
+  const cls =
+    tone === "on"
+      ? "bg-[#1f4a33] text-[#a8f0c0]"
+      : tone === "wait"
+        ? "bg-[#4a3a1a] text-[#ffd39a]"
+        : tone === "warn"
+          ? "bg-[#5a2030] text-[#ffb4be]"
+          : "bg-[var(--surface2)] text-[var(--muted)]";
+  return <span className={`px-2 py-0.5 rounded-full font-semibold ${cls}`}>{children}</span>;
 }
 
-function GuidedDeviceProperty({
-  devices,
-  deviceId,
-  property,
-  value,
-  slot,
-  profile,
-  advanced,
-  onDevice,
-  onProperty,
-  onValue,
-}: {
-  devices: { id: string; name: string }[];
-  deviceId: string;
-  property: string;
-  value: string;
-  slot: "trigger" | "condition" | "action";
-  profile?: ApiDeviceProfile;
-  advanced: boolean;
-  onDevice: (id: string) => void;
-  onProperty: (property: string, opt?: ScenarioSlotOption) => void;
-  onValue: (value: string) => void;
-}) {
-  const opts = optionsForSlot(profile, slot);
-  const selected = opts.find((o) => o.property === property);
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) {
   return (
-    <>
-      <Field label="Appareil">
-        <Select value={deviceId} onChange={(e) => onDevice(e.target.value)}>
-          <option value="">—</option>
-          {devices.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <Field label={slot === "action" ? "Commande" : slot === "condition" ? "Mesure" : "Événement"}>
-        {advanced || opts.length === 0 ? (
-          <Input value={property} onChange={(e) => onProperty(e.target.value)} placeholder="property" />
-        ) : (
-          <Select
-            value={property}
-            onChange={(e) => {
-              const opt = opts.find((o) => o.property === e.target.value);
-              onProperty(e.target.value, opt);
-            }}
-          >
-            <option value="">—</option>
-            {opts.map((o) => (
-              <option key={o.slot + o.property + o.kind} value={o.property}>
-                {o.label}
-                {o.unit ? ` (${o.unit})` : ""}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      <Field label="Valeur">
-        {selected?.values?.length && !advanced ? (
-          <Select
-            value={safeJsonString(value)}
-            onChange={(e) => onValue(JSON.stringify(e.target.value === "true" ? true : e.target.value === "false" ? false : e.target.value))}
-          >
-            {selected.values.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </Select>
-        ) : selected?.ui === "toggle" && !advanced ? (
-          <Select
-            value={safeJsonString(value)}
-            onChange={(e) => onValue(e.target.value === "true" ? "true" : e.target.value === "false" ? "false" : JSON.stringify(e.target.value))}
-          >
-            <option value="true">Oui / true</option>
-            <option value="false">Non / false</option>
-            <option value="ON">ON</option>
-            <option value="OFF">OFF</option>
-          </Select>
-        ) : (
-          <Input value={value} onChange={(e) => onValue(e.target.value)} placeholder='ex. true ou "ON" ou 20' />
-        )}
-      </Field>
-      {profile && opts.length === 0 && !advanced ? (
-        <p className="text-sm text-[var(--muted)]">Aucune option guidée pour cet appareil — activez le mode avancé.</p>
-      ) : null}
-    </>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      title={label}
+      onClick={onChange}
+      className={`shrink-0 relative w-12 h-7 rounded-full transition ${checked ? "bg-[var(--btn)]" : "bg-[#4a3340]"}`}
+    >
+      <span className={`absolute top-1 w-5 h-5 rounded-full bg-white transition-all ${checked ? "left-6" : "left-1"}`} />
+    </button>
   );
 }
 
-function safeJsonString(raw: string) {
-  try {
-    const v = JSON.parse(raw);
-    if (typeof v === "string" || typeof v === "boolean" || typeof v === "number") return String(v);
-  } catch {
-    /* ignore */
+// ── Détail / édition ────────────────────────────────────────────────────────
+
+type SimResult = {
+  triggerMatched: boolean;
+  conditionsMatched: boolean;
+  blockedBy?: ConditionPath | null;
+  blockedKind?: string | null;
+  actions: Step[];
+};
+
+function ScenarioDetail({ id, template, open }: { id: string; template: string | null; open: (id: string | null, extra?: Record<string, string>) => void }) {
+  const data = useHomeData();
+  const env = useScenarioEnv();
+  const isNew = id === NEW;
+  const item = isNew ? undefined : data.scenarios.find((s) => s.id === id);
+  const presets = useQuery({
+    queryKey: ["presets"],
+    queryFn: () => api<{ id: string; name: string; template?: Scenario }[]>("presets"),
+    staleTime: Infinity,
+    enabled: isNew && !!template,
+  });
+  const [original, setOriginal] = useState<Scenario | null>(null);
+  const [draft, setDraft] = useState<Scenario | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [serverError, setServerError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [highlight, setHighlight] = useState<ConditionPath | undefined>();
+  const [sim, setSim] = useState<SimResult | null>(null);
+  const [simTrigger, setSimTrigger] = useState(0);
+  const [jsonOpen, setJsonOpen] = useState(false);
+  const [liveKey, setLiveKey] = useState<string | null>(null);
+  const history = useScenarioHistory(isNew ? undefined : id);
+
+  // Initialisation (une fois les données chargées).
+  useEffect(() => {
+    if (draft) return;
+    if (isNew) {
+      if (template && !presets.data) return;
+      const preset = presets.data?.find((p) => p.id === template)?.template;
+      const start = preset ? normalizeForSave({ ...clone(preset), enabled: false }) : emptyScenario();
+      setOriginal(null);
+      setDraft(start);
+    } else if (item) {
+      const start = clone(item.data as Scenario);
+      setOriginal(start);
+      setDraft(start);
+    }
+  }, [draft, isNew, item, presets.data, template]);
+
+  if (!isNew && !item && !data.loading) return <Missing back={() => open(null)} />;
+  if (!draft) return <Muted>Chargement…</Muted>;
+
+  const problems = validateScenario(env.catalog, draft);
+  const dirty = isNew || JSON.stringify(normalizeForSave(draft)) !== JSON.stringify(normalizeForSave(original || {}));
+  const ignored = history.data?.ignoredByEngine;
+  const marks = liveMarks(history.data);
+  const triggers = triggersOf(draft);
+
+  function back() {
+    if (dirty && !isNew && !window.confirm("Quitter sans enregistrer les modifications ?")) return;
+    open(null);
   }
-  return raw.replace(/^"|"$/g, "");
+
+  async function save(next: Scenario = draft!) {
+    setServerError("");
+    setNotice("");
+    const body = normalizeForSave(next);
+    const issues = validateScenario(env.catalog, body);
+    if (issues.length) {
+      setServerError(issues.map((p) => `${p.where} : ${p.message}`).join(" · "));
+      return false;
+    }
+    setSaving(true);
+    try {
+      if (isNew) {
+        const saved = await api<ConfigItem>("config", "POST", { kind: "automation", data: body });
+        data.refresh();
+        if (saved?.id) open(saved.id);
+      } else {
+        await api(`config/${id}`, "PUT", { kind: "automation", data: body });
+        setOriginal(body);
+        setDraft(body);
+        setNotice("Enregistré.");
+        data.refresh();
+        void history.refetch();
+      }
+      return true;
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : "Erreur à l’enregistrement");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simulate() {
+    setServerError("");
+    try {
+      const trigger = triggers[Math.min(simTrigger, triggers.length - 1)] || { kind: "manual.only" };
+      const result = await api<SimResult>("simulate", "POST", { scenario: normalizeForSave(draft!), event: buildSimEvent(trigger) });
+      setSim(result);
+      setHighlight(result.blockedBy || undefined);
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : "Test impossible");
+    }
+  }
+
+  async function run() {
+    if (!item) return;
+    try {
+      const requestId = createRequestId();
+      const result = await api<{ status?: string; eventKey?: string; runId?: string }>(`automations/${id}/run`, "POST", { requestId, expectedEditedAt: item.editedAt });
+      setLiveKey(result?.eventKey || result?.runId || `manual:${requestId}`);
+      setNotice(result?.status === "aborted" ? "Interrompu : une étape a arrêté le scénario." : "Lancé.");
+      void history.refetch();
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : "Erreur");
+    }
+  }
+
+  async function duplicate() {
+    const copy = normalizeForSave({ ...clone(draft!), name: `${String(draft!.name || "Scénario")} (copie)`.slice(0, 100), enabled: false });
+    try {
+      const saved = await api<ConfigItem>("config", "POST", { kind: "automation", data: copy });
+      data.refresh();
+      if (saved?.id) open(saved.id);
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : "Erreur");
+    }
+  }
+
+  async function archive() {
+    const name = String(draft!.name || "");
+    const next = isArchived(draft!)
+      ? { ...draft!, name: name.replace(/^\[archivé\]\s*/, "") }
+      : { ...draft!, name: `[archivé] ${name}`.slice(0, 100), enabled: false };
+    if (await save(next)) setDraft(normalizeForSave(next));
+  }
+
+  async function remove() {
+    if (!window.confirm(`Supprimer définitivement « ${String(draft!.name)} » ? Cette action est irréversible (préférez « Archiver »).`)) return;
+    await api(`config/${id}`, "DELETE");
+    data.refresh();
+    open(null);
+  }
+
+  const blockedText = (path: ConditionPath | null | undefined) => {
+    const c = path ? conditionAt(conditionsOf(draft), path) : undefined;
+    return c ? conditionSentence(env.catalog, c, env.names) : "une condition";
+  };
+
+  return (
+    <div className="pb-28">
+      <button type="button" className="mb-3 bg-transparent border-0 p-0 text-[var(--muted)] hover:text-[var(--text)] cursor-pointer" onClick={back}>
+        ← Scénarios
+      </button>
+
+      <Card className="mb-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <input
+            aria-label="Nom du scénario"
+            className="flex-1 basis-full sm:basis-auto min-w-0 bg-transparent border-0 border-b border-transparent focus:border-[var(--line)] outline-none text-[clamp(1.4rem,5vw,2rem)] font-bold tracking-tight text-[var(--text)]"
+            placeholder="Nom du scénario"
+            value={String(draft.name ?? "")}
+            maxLength={100}
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+          />
+          <label className="flex items-center gap-2 text-sm font-semibold">
+            <Switch checked={draft.enabled !== false} label="Actif" onChange={() => setDraft({ ...draft, enabled: draft.enabled === false })} />
+            {draft.enabled !== false ? "Actif" : "Désactivé"}
+          </label>
+        </div>
+        <p className="mt-3 mb-0 text-[1.02rem] leading-relaxed text-[#f5dce2]">« {scenarioSummary(env.catalog, draft, env.names)} »</p>
+        <div className="flex flex-wrap gap-2 mt-4">
+          {!isNew && isManual(draft) && draft.enabled !== false ? (
+            <Btn variant="ghost" className="min-h-10" disabled={dirty} title={dirty ? "Enregistrez d’abord" : undefined} onClick={run}>
+              ▶ Lancer
+            </Btn>
+          ) : null}
+          <Btn variant="ghost" className="min-h-10" onClick={simulate}>
+            🧪 Tester maintenant
+          </Btn>
+          {!isNew ? (
+            <>
+              <Btn variant="ghost" className="min-h-10" onClick={duplicate}>
+                Dupliquer
+              </Btn>
+              <Btn variant="ghost" className="min-h-10" onClick={archive}>
+                {isArchived(draft) ? "Désarchiver" : "Archiver"}
+              </Btn>
+            </>
+          ) : null}
+          <Btn variant="ghost" className="min-h-10" onClick={() => setJsonOpen(true)}>
+            {"{ }"} JSON
+          </Btn>
+          {!isNew ? (
+            <Btn variant="ghost" className="min-h-10 text-[#ff9fb0]" onClick={remove}>
+              Supprimer
+            </Btn>
+          ) : null}
+        </div>
+      </Card>
+
+      {ignored ? (
+        <div className="mb-4 p-3 rounded-xl border border-[#ffd39a] bg-[#3a2a18] text-[#ffe2b8] text-sm">⚠️ {ignored}</div>
+      ) : null}
+      {notice ? <p className="text-sm text-[#8fe3a8]">{notice}</p> : null}
+      <RunProgressPanel eventKey={liveKey} active />
+
+      {sim ? (
+        <Card className="mb-4">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="m-0 text-base">🧪 Si cela arrivait maintenant…</h2>
+            <button type="button" className="text-[var(--muted)]" aria-label="Fermer le test" onClick={() => { setSim(null); setHighlight(undefined); }}>
+              ×
+            </button>
+          </div>
+          {triggers.length > 1 ? (
+            <label className="block mt-2 text-sm text-[var(--muted)]">
+              Déclencheur testé :{" "}
+              <select className="bg-transparent border border-[var(--line)] rounded-lg px-2 py-1 text-[var(--text)]" value={simTrigger} onChange={(e) => setSimTrigger(Number(e.target.value))}>
+                {triggers.map((t, i) => (
+                  <option key={i} value={i}>
+                    {stepSentence(env.catalog, "triggers", t, env.names)}
+                  </option>
+                ))}
+              </select>{" "}
+              <button type="button" className="text-[var(--accent)]" onClick={simulate}>
+                relancer
+              </button>
+            </label>
+          ) : null}
+          <ul className="mt-3 mb-0 pl-0 list-none grid gap-1 text-sm">
+            <li>{sim.triggerMatched ? "✓ Le déclencheur est reconnu." : "⊘ Le déclencheur ne correspond pas (événement de test incomplet)."}</li>
+            {sim.triggerMatched ? (
+              <li>{sim.conditionsMatched ? "✓ Les conditions sont réunies en ce moment." : <span className="text-[#ff9fb0]">⛔ Bloqué en ce moment par « {blockedText(sim.blockedBy)} » (surlignée ci-dessous).</span>}</li>
+            ) : null}
+            {sim.conditionsMatched ? (
+              <li>
+                Il ferait :
+                <ol className="mt-1 mb-0">
+                  {sim.actions.map((a, i) => (
+                    <li key={i}>{stepSentence(env.catalog, "actions", a, env.names)}</li>
+                  ))}
+                  {!sim.actions.length ? <li>rien (aucune action applicable)</li> : null}
+                </ol>
+              </li>
+            ) : null}
+          </ul>
+          <p className="m-0 mt-2 text-xs text-[var(--muted)]">Test sans effet sur la maison. Les conditions « seulement si » des actions ne sont pas évaluées ici.</p>
+        </Card>
+      ) : null}
+
+      <Card className="mb-4">
+        <ScenarioTimeline
+          scenario={draft}
+          onChange={(next) => {
+            setDraft(next);
+            setNotice("");
+          }}
+          blockedPath={highlight}
+          actionMarks={marks}
+        />
+      </Card>
+
+      {!isNew ? (
+        <Card className="mb-4">
+          <h2 className="m-0 mb-3 text-base">Que s’est-il passé ?</h2>
+          <ScenarioHistory
+            data={history.data}
+            scenario={original || draft}
+            onShowBlocked={(path) => {
+              setHighlight(path);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          />
+        </Card>
+      ) : null}
+
+      {dirty || serverError ? (
+        <div className="fixed bottom-0 inset-x-0 z-40 border-t border-[var(--line)] bg-[#1a1018f2] backdrop-blur px-4 py-3">
+          <div className="max-w-5xl mx-auto flex flex-wrap items-center gap-3">
+            <div className="flex-1 min-w-[12rem] text-sm">
+              {serverError ? (
+                <span className="text-[#ff9fb0]">{serverError}</span>
+              ) : problems.length ? (
+                <span className="text-[#ffd39a]">
+                  À compléter : {problems.slice(0, 3).map((p) => `${p.where} — ${p.message}`).join(" · ")}
+                  {problems.length > 3 ? ` (+${problems.length - 3})` : ""}
+                </span>
+              ) : (
+                <span className="text-[var(--muted)]">{isNew ? "Nouveau scénario, pas encore enregistré." : "Modifications non enregistrées."}</span>
+              )}
+            </div>
+            {!isNew && dirty ? (
+              <Btn variant="ghost" onClick={() => { setDraft(clone(original!)); setServerError(""); }}>
+                Annuler les modifications
+              </Btn>
+            ) : null}
+            {dirty ? (
+              <Btn disabled={saving || problems.length > 0} onClick={() => save()}>
+                {saving ? "Enregistrement…" : "Enregistrer"}
+              </Btn>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {jsonOpen ? <JsonSheet scenario={draft} onClose={() => setJsonOpen(false)} onApply={(s) => { setDraft(s); setJsonOpen(false); }} /> : null}
+    </div>
+  );
+}
+
+function JsonSheet({ scenario, onClose, onApply }: { scenario: Scenario; onClose: () => void; onApply: (s: Scenario) => void }) {
+  const [text, setText] = useState(() => JSON.stringify(normalizeForSave(scenario), null, 2));
+  const [error, setError] = useState("");
+  return (
+    <Sheet
+      title="JSON du scénario"
+      subtitle="Pour les cas avancés. Les changements s’appliquent à la vue ; il faut encore enregistrer."
+      onClose={onClose}
+      footer={
+        <>
+          <Btn variant="ghost" onClick={onClose}>
+            Annuler
+          </Btn>
+          <Btn
+            onClick={() => {
+              try {
+                const parsed = JSON.parse(text);
+                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw Error("Objet JSON attendu.");
+                onApply(parsed);
+              } catch (e) {
+                setError(e instanceof Error ? e.message : "JSON invalide");
+              }
+            }}
+          >
+            Appliquer
+          </Btn>
+        </>
+      }
+    >
+      <textarea
+        className="w-full min-h-[60vh] p-3 rounded-[10px] bg-[#1e151e] border border-[#73505d] text-[#ffd5dc] font-mono text-xs"
+        value={text}
+        spellCheck={false}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {error ? <p className="text-sm text-[#ff9fb0]">{error}</p> : null}
+    </Sheet>
+  );
+}
+
+function Missing({ back }: { back: () => void }) {
+  return (
+    <div>
+      <Muted>Ce scénario n’existe plus.</Muted>
+      <Btn variant="ghost" className="mt-3" onClick={back}>
+        ← Scénarios
+      </Btn>
+    </div>
+  );
 }

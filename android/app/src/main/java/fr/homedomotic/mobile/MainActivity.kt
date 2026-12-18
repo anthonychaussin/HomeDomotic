@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0)
         }
         SharedLabels.ensureLoaded(this)
+        fr.homedomotic.mobile.scenario.ScenarioCatalog.ensureLoaded(this)
         controller = MobileController(this)
         setContent {
             HomeApp(

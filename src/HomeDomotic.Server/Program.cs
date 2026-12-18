@@ -30,6 +30,7 @@ builder.Services.AddSingleton<IAutomationEventBus, AutomationEventBus>();
 builder.Services.AddSingleton<IApplicationLog, ApplicationLog>();
 builder.Services.AddSingleton<CurrentRoomService>();
 builder.Services.AddSingleton<RunProgressTracker>();
+builder.Services.AddSingleton<AutomationHistoryBuffer>();
 builder.Services.AddSingleton<AutomationEngine>();
 builder.Services.AddSingleton<LightingLearningService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ZigbeeGateway>());
@@ -98,10 +99,10 @@ app.MapGet("/api/mobile/clients", async (LocalAccessStore access) => Results.Ok(
 app.MapDelete("/api/mobile/clients/{id:guid}", async (Guid id, LocalAccessStore access) =>
 { await access.RevokeAsync(id); return Results.NoContent(); });
 app.MapGet("/api/mobile/config", async (IConfigStore store) => Results.Ok(await store.ListAsync(includeDeleted: true)));
-app.MapPut("/api/mobile/config/{id:guid}", async (Guid id, ConfigItem item, IConfigStore store, AutomationEngine engine) =>
+app.MapPut("/api/mobile/config/{id:guid}", async (Guid id, ConfigItem item, IConfigStore store, AutomationEngine engine, AutomationHistoryBuffer history) =>
 {
     if (id != item.Id) return Results.BadRequest();
-    try { await store.MergeAsync(item); if (item.Kind == "mode" && !item.Deleted) engine.Publish("mode.changed", item.Data); return Results.NoContent(); }
+    try { await store.MergeAsync(item); if (item.Kind == "automation") history.Forget(id); if (item.Kind == "mode" && !item.Deleted) engine.Publish("mode.changed", item.Data); return Results.NoContent(); }
     catch (ArgumentException error) { return Results.BadRequest(error.Message); }
 });
 app.MapGet("/api/status", (ICommandPublisher z, IConfiguration c) => Results.Ok(new { mqttConnected = z.IsConnected, cloudEnabled = !string.IsNullOrWhiteSpace(c["SUPABASE_URL"]) }));
@@ -189,7 +190,7 @@ app.MapGet("/api/devices/{id}/events", async (string id, int? limit, IDeviceStor
 app.MapPost("/api/pair", async (PairRequest r, ICommandPublisher z) => { if (r.Seconds is < 1 or > 254) return Results.BadRequest("Durée invalide."); await z.PublishAsync("zigbee2mqtt/bridge/request/permit_join", new { value = true, time = r.Seconds }); return Results.Accepted(); });
 app.MapPost("/api/actions", async (ActionRequest r, CommandService c) => { try { await c.ExecuteAsync(r); return Results.Accepted(); } catch (ArgumentException e) { return Results.BadRequest(e.Message); } catch (InvalidOperationException e) { return Results.Problem(e.Message, statusCode: 503); } });
 app.MapGet("/api/config", async (string? kind, IConfigStore s) => Results.Ok(await s.ListAsync(kind)));
-app.MapPut("/api/config/{id:guid}", async (Guid id, ConfigInput r, IConfigStore s, AutomationEngine e) => { try { var saved = await s.SaveLocalAsync(id, r); if (r.Kind == "mode") e.Publish("mode.changed", r.Data); return Results.Ok(saved); } catch (ArgumentException ex) { return Results.BadRequest(ex.Message); } });
+app.MapPut("/api/config/{id:guid}", async (Guid id, ConfigInput r, IConfigStore s, AutomationEngine e, AutomationHistoryBuffer h) => { try { var saved = await s.SaveLocalAsync(id, r); if (r.Kind == "automation") h.Forget(id); if (r.Kind == "mode") e.Publish("mode.changed", r.Data); return Results.Ok(saved); } catch (ArgumentException ex) { return Results.BadRequest(ex.Message); } });
 app.MapPost("/api/config", async (ConfigInput r, IConfigStore s, AutomationEngine e) => { try { var saved = await s.SaveLocalAsync(null, r); if (r.Kind == "mode") e.Publish("mode.changed", r.Data); return Results.Created("/api/config", saved); } catch (ArgumentException ex) { return Results.BadRequest(ex.Message); } });
 app.MapDelete("/api/config/{id:guid}", async (Guid id, IConfigStore s) => await s.DeleteLocalAsync(id) ? Results.NoContent() : Results.NotFound());
 app.MapPost("/api/simulate", async (SimulationRequest r, AutomationEngine e) => { try { return Results.Ok(await e.SimulateAsync(r)); } catch (ArgumentException ex) { return Results.BadRequest(ex.Message); } });
@@ -276,6 +277,23 @@ app.MapPost("/api/automations/{id:guid}/run", async (Guid id, ManualRunRequest r
     catch (ArgumentException error) { return Results.BadRequest(error.Message); }
 });
 app.MapGet("/api/runs/live", (RunProgressTracker progress) => Results.Ok(progress.List()));
+app.MapGet("/api/automations/{id:guid}/history", async (Guid id, IConfigStore s, RunProgressTracker progress, AutomationHistoryBuffer history) =>
+{
+    var item = await s.FindAsync(id);
+    if (item is null || item.Deleted || item.Kind != "automation") return Results.NotFound();
+    var name = item.Data.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+    var runs = (await s.RunsAsync(30, id)).Select(r => new { r.EventKey, r.StartedAt, r.Status, r.Details });
+    var live = progress.List(40).Where(p => p.AutomationId == id).OrderByDescending(p => p.UpdatedAt).Take(5);
+    return Results.Ok(new
+    {
+        automationId = id,
+        ignoredByEngine = AutomationEngine.IsLegacyPresenceLightingRule(name)
+            ? "Ce scénario n’est plus exécuté : la présence par pièce est gérée par la pièce courante." : null,
+        runs,
+        blocked = history.Blocked(id),
+        live,
+    });
+});
 app.MapGet("/api/runs/live/{eventKey}", (string eventKey, RunProgressTracker progress) =>
 {
     var item = progress.Get(Uri.UnescapeDataString(eventKey));
@@ -287,6 +305,11 @@ app.MapGet("/api/presets", () => Results.Ok(PresetCatalog.All));
 app.MapGet("/api/labels", (IWebHostEnvironment env) =>
 {
     var path = Path.Combine(env.WebRootPath, "labels.json");
+    return File.Exists(path) ? Results.File(path, "application/json") : Results.NotFound();
+});
+app.MapGet("/api/scenario-steps", (IWebHostEnvironment env) =>
+{
+    var path = Path.Combine(env.WebRootPath, "scenario-steps.json");
     return File.Exists(path) ? Results.File(path, "application/json") : Results.NotFound();
 });
 app.MapGet("/api/flow-cards", async (IWebHostEnvironment env) =>

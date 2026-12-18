@@ -47,7 +47,13 @@ data class MobileState(
     val energyRangeLabel: String = "Aujourd’hui",
     val energyBusy: Boolean = false,
     /** Appareils avec une commande envoyée mais pas encore confirmée par leur état. */
-    val pending: Set<String> = emptySet()
+    val pending: Set<String> = emptySet(),
+    /** Historique « que s'est-il passé ? » du scénario ouvert (API locale uniquement). */
+    val scenarioHistory: JSONObject? = null,
+    val scenarioHistoryId: String? = null,
+    val scenarioHistoryError: String? = null,
+    /** Résultat de « Tester maintenant » (`POST /api/simulate`). */
+    val scenarioSimulation: JSONObject? = null
 )
 
 /** Modes de présence pilotables depuis l'app (config `mode`). */
@@ -455,12 +461,13 @@ class MobileController(context: Context) {
         onRemoved?.let { callback -> main.post(callback) }
     }
 
-    fun saveScenario(id: String?, data: JSONObject) = task("Enregistrement du scénario…") {
+    fun saveScenario(id: String?, data: JSONObject, onSaved: ((String) -> Unit)? = null) = task("Enregistrement du scénario…") {
         val home = state.home ?: error("Foyer indisponible.")
         ScenarioDraftValidator.validate(data)
-        cache.saveLocal(home.id, "automation", data, id)
+        val saved = cache.saveLocal(home.id, "automation", data, id)
         active?.let { cache.sync(it, home.id) }
         update { it.copy(config = cache.list(home.id), message = "Scénario enregistré.") }
+        onSaved?.let { callback -> main.post { callback(saved.id) } }
     }
 
     fun saveDeviceSchedule(id: String?, data: JSONObject) = task("Enregistrement du planning…") {
@@ -537,6 +544,39 @@ class MobileController(context: Context) {
                 }
             }
         }
+    }
+
+    /** Historique d'un scénario : silencieux (pas de bandeau busy), rafraîchi par l'écran. */
+    fun loadScenarioHistory(id: String) {
+        worker.execute {
+            val onLan = runCatching { local.reachable() }.getOrDefault(false)
+            if (!onLan) {
+                update { it.copy(scenarioHistoryId = id, scenarioHistory = null,
+                    scenarioHistoryError = "Historique disponible sur le réseau local (Wi‑Fi du foyer).") }
+                return@execute
+            }
+            runCatching { local.automationHistory(id) }
+                .onSuccess { h -> update { it.copy(scenarioHistoryId = id, scenarioHistory = h, scenarioHistoryError = null) } }
+                .onFailure { e -> update { it.copy(scenarioHistoryId = id, scenarioHistory = null,
+                    scenarioHistoryError = "Historique indisponible : ${e.message.orEmpty().take(120)}") } }
+        }
+    }
+
+    fun clearScenarioSimulation() = update { it.copy(scenarioSimulation = null) }
+
+    /** Rejoue le scénario (brouillon) contre un événement synthétique, sans exécuter d'action. */
+    fun simulateScenario(scenario: JSONObject, event: JSONObject) = task("Test du scénario…") {
+        val (api, home) = backend()
+        val id = api.requestSimulation(home.id, scenario, event)
+        var answer: JSONObject? = null
+        for (i in 0 until 15) {
+            val current = api.simulationResult(id)
+            if (current != null && current.optString("status") !in setOf("pending", "")) { answer = current; break }
+            Thread.sleep(1000)
+        }
+        val result = answer?.optJSONObject("result")
+            ?: error("Simulation en attente : le Pi est peut-être hors ligne.")
+        update { it.copy(scenarioSimulation = result, message = null) }
     }
 
     fun clearLiveRun() = update { it.copy(liveRun = null) }

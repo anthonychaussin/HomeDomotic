@@ -6,6 +6,31 @@ namespace HomeDomotic.Domain;
 
 public static class ConfigValidator
 {
+    /// <summary>Kinds acceptés par <see cref="Trigger"/> — doit couvrir <c>shared/scenario-steps.json</c> (test de parité).</summary>
+    public static readonly IReadOnlySet<string> TriggerKinds = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "manual.only", "solar.check", HomeArrivalRule.EventKind, "return.motion", "sensor.lux", "light.turned_on",
+        "device.changed", "network.quiet_departure", "network.enter", "network.leave", "clock.at", "sunrise", "sunset",
+        "weather.updated", "mode.changed",
+    };
+
+    /// <summary>Kinds de conditions feuilles acceptés par <see cref="Condition"/>.</summary>
+    public static readonly IReadOnlySet<string> ConditionKinds = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "device.value", "weather.value", "mode", "day.profile", "network.presence", "session.active", "cover.sun_gain",
+        "home.quiet", "return.pending", "return.protected", "room.presence", "sun.after", "event.kind", "time.window",
+    };
+
+    /// <summary>Kinds d’actions acceptés par <see cref="Action"/>.</summary>
+    public static readonly IReadOnlySet<string> ActionKinds = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "home.end_return", "home.lights_off_except_room", "room.lights_off_elsewhere", "room.lights_off_for_sensor",
+        "wait.delay", "light.fade_off", "room.regulate_lux", "return.finish", "return.arm", "return.consume", "return.cancel",
+        "cover.open_on_return", "cover.open_for_sun", "light.start_level", "cover.close_unless_closed", "light.default_white",
+        "device.set", "room.lights", "session.set", "home.lights.off", "home.alert", "room.shutters", "light.wake",
+        "light.ramp", "mode.set", "wait.event",
+    };
+
     public static void Validate(string kind, JsonElement data)
     {
         try { ValidateCore(kind, data); }

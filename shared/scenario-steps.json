@@ -1,0 +1,394 @@
+{
+  "schemaVersion": 1,
+  "source": "shared/scenario-steps.json",
+  "note": "Catalogue des étapes de scénario (déclencheurs, conditions, actions). Bornes alignées sur ConfigValidator.cs (test ScenarioStepCatalogTests). Synchroniser avec scripts/sync-labels.ps1.",
+  "operators": {
+    "eq": { "label": "est", "symbol": "=" },
+    "lt": { "label": "inférieur à", "symbol": "<" },
+    "lte": { "label": "inférieur ou égal à", "symbol": "≤" },
+    "gt": { "label": "supérieur à", "symbol": ">" },
+    "gte": { "label": "supérieur ou égal à", "symbol": "≥" }
+  },
+  "groups": {
+    "all": { "label": "Toutes ces conditions", "joiner": "et" },
+    "any": { "label": "Au moins une de ces conditions", "joiner": "ou" },
+    "not": { "label": "Pas", "joiner": "" }
+  },
+  "triggers": {
+    "device.changed": {
+      "label": "Un appareil change", "icon": "device", "group": "Appareils",
+      "sentence": "{deviceId} : {compare}",
+      "fields": [
+        { "key": "deviceId", "type": "device", "label": "Appareil", "required": true },
+        { "key": "compare", "type": "compare", "label": "Quand", "slot": "trigger", "required": true }
+      ]
+    },
+    "return.motion": {
+      "label": "Passage détecté", "icon": "motion", "group": "Appareils",
+      "sentence": "Passage détecté par {deviceId}",
+      "fields": [{ "key": "deviceId", "type": "device", "label": "Capteur de présence", "filter": { "capability": "occupancy" }, "required": true }]
+    },
+    "light.turned_on": {
+      "label": "Une lumière s’allume", "icon": "bulb", "group": "Appareils",
+      "sentence": "{deviceId} s’allume",
+      "fields": [{ "key": "deviceId", "type": "device", "label": "Lumière", "filter": { "role": "light" }, "required": true }]
+    },
+    "sensor.lux": {
+      "label": "Nouvelle mesure de luminosité", "icon": "lux", "group": "Appareils",
+      "sentence": "Nouvelle mesure de luminosité de {deviceId}",
+      "fields": [{ "key": "deviceId", "type": "device", "label": "Capteur", "filter": { "capability": "illuminance" }, "required": true }]
+    },
+    "clock.at": {
+      "label": "À une heure précise", "icon": "clock", "group": "Temps",
+      "sentence": "À {time} ({profile})",
+      "fields": [
+        { "key": "time", "type": "time", "label": "Heure", "default": "18:00", "required": true },
+        { "key": "profile", "type": "enum", "label": "Jours", "default": "all", "required": true,
+          "options": [{ "value": "all", "label": "tous les jours" }, { "value": "weekday", "label": "jours de semaine" }, { "value": "weekend", "label": "week-end" }] }
+      ]
+    },
+    "sunrise": {
+      "label": "Au lever du soleil", "icon": "sun", "group": "Temps",
+      "sentence": "Au lever du soleil{offsetMinutes}",
+      "fields": [{ "key": "offsetMinutes", "type": "offset", "label": "Décalage", "min": -180, "max": 180, "unit": "min", "default": 0 }]
+    },
+    "sunset": {
+      "label": "Au coucher du soleil", "icon": "sunset", "group": "Temps",
+      "sentence": "Au coucher du soleil{offsetMinutes}",
+      "fields": [{ "key": "offsetMinutes", "type": "offset", "label": "Décalage", "min": -180, "max": 180, "unit": "min", "default": 0 }]
+    },
+    "network.enter": {
+      "label": "Un téléphone arrive", "icon": "arrive", "group": "Présence",
+      "sentence": "{networkDeviceId} arrive sur le réseau",
+      "fields": [{ "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }]
+    },
+    "network.leave": {
+      "label": "Un téléphone part", "icon": "leave", "group": "Présence",
+      "sentence": "{networkDeviceId} quitte le réseau",
+      "fields": [{ "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }]
+    },
+    "network.quiet_departure": {
+      "label": "Départ confirmé (15 min)", "icon": "leave", "group": "Présence",
+      "sentence": "{networkDeviceId} absent depuis 15 min",
+      "fields": [{ "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }]
+    },
+    "home.arrival": {
+      "label": "Retour à la maison", "icon": "arrive", "group": "Présence",
+      "sentence": "Porte d’entrée ouverte alors que la maison était vide",
+      "fields": []
+    },
+    "manual.only": {
+      "label": "Lancement manuel", "icon": "hand", "group": "Autres",
+      "sentence": "Lancé à la main",
+      "fields": []
+    },
+    "mode.changed": {
+      "label": "Le mode change", "icon": "hand", "group": "Autres",
+      "sentence": "Le mode du foyer change",
+      "fields": []
+    },
+    "weather.updated": {
+      "label": "Météo mise à jour", "icon": "sun", "group": "Autres",
+      "sentence": "Nouvelle météo reçue",
+      "fields": []
+    },
+    "solar.check": {
+      "label": "Vérification solaire", "icon": "sun", "group": "Autres",
+      "sentence": "Vérification solaire périodique",
+      "fields": []
+    }
+  },
+  "conditions": {
+    "device.value": {
+      "label": "Valeur d’un appareil", "icon": "device", "group": "Appareils",
+      "sentence": "{deviceId} : {compare}",
+      "fields": [
+        { "key": "deviceId", "type": "device", "label": "Appareil", "required": true },
+        { "key": "compare", "type": "compare", "label": "Valeur", "slot": "condition", "required": true }
+      ]
+    },
+    "room.presence": {
+      "label": "Présence récente dans une pièce", "icon": "motion", "group": "Présence",
+      "sentence": "Présence dans {roomId} {sinceSunrise}",
+      "fields": [
+        { "key": "roomId", "type": "room", "label": "Pièce", "required": true },
+        { "key": "sinceSunrise", "type": "bool", "label": "Depuis le lever du soleil (sinon 30 min)", "trueText": "depuis le lever du soleil", "falseText": "(30 dernières min)" }
+      ]
+    },
+    "home.quiet": {
+      "label": "Maison calme", "icon": "leave", "group": "Présence",
+      "sentence": "Aucun mouvement dans la maison depuis 15 min",
+      "fields": []
+    },
+    "network.presence": {
+      "label": "Téléphone présent / absent", "icon": "arrive", "group": "Présence",
+      "sentence": "{networkDeviceId} est {value}",
+      "fields": [
+        { "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true },
+        { "key": "value", "type": "enum", "label": "État", "default": "present", "required": true,
+          "options": [{ "value": "present", "label": "présent" }, { "value": "absent", "label": "absent" }, { "value": "uncertain", "label": "incertain" }] }
+      ]
+    },
+    "return.pending": {
+      "label": "Retour en cours", "icon": "arrive", "group": "Présence",
+      "sentence": "Un retour de {networkDeviceId} est en cours",
+      "fields": [{ "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }]
+    },
+    "return.protected": {
+      "label": "Retour protégé", "icon": "leave", "group": "Présence",
+      "sentence": "Le retour de {networkDeviceId} est protégé",
+      "fields": [{ "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }]
+    },
+    "mode": {
+      "label": "Mode du foyer", "icon": "hand", "group": "Foyer",
+      "sentence": "Mode {value}",
+      "fields": [{ "key": "value", "type": "enum", "label": "Mode", "default": "home", "required": true, "optionsRef": "modes" }]
+    },
+    "day.profile": {
+      "label": "Type de journée", "icon": "clock", "group": "Temps",
+      "sentence": "Journée {value}",
+      "fields": [{ "key": "value", "type": "enum", "label": "Journée", "default": "weekday", "required": true,
+        "options": [{ "value": "weekday", "label": "de semaine" }, { "value": "weekend", "label": "de week-end" }, { "value": "away", "label": "d’absence" }] }]
+    },
+    "time.window": {
+      "label": "Plage horaire", "icon": "clock", "group": "Temps",
+      "sentence": "Entre {start} et {end}",
+      "fields": [
+        { "key": "start", "type": "time", "label": "De", "default": "22:00", "required": true },
+        { "key": "end", "type": "time", "label": "À", "default": "06:00", "required": true }
+      ]
+    },
+    "sun.after": {
+      "label": "Après le lever du soleil", "icon": "sun", "group": "Temps",
+      "sentence": "Après le lever du soleil",
+      "fields": []
+    },
+    "weather.value": {
+      "label": "Météo", "icon": "sun", "group": "Météo",
+      "sentence": "Météo : {compare}",
+      "fields": [{ "key": "compare", "type": "weatherCompare", "label": "Mesure", "required": true,
+        "properties": [
+          { "value": "temperature_2m", "label": "Température extérieure", "unit": "°C" },
+          { "value": "relative_humidity_2m", "label": "Humidité extérieure", "unit": "%" },
+          { "value": "cloud_cover", "label": "Couverture nuageuse", "unit": "%" },
+          { "value": "shortwave_radiation", "label": "Rayonnement solaire", "unit": "W/m²" },
+          { "value": "direct_normal_irradiance", "label": "Ensoleillement direct", "unit": "W/m²" }
+        ] }]
+    },
+    "cover.sun_gain": {
+      "label": "Apport solaire utile", "icon": "sun", "group": "Météo",
+      "sentence": "Le soleil chauffe utilement via {deviceId}",
+      "fields": [
+        { "key": "deviceId", "type": "device", "label": "Volet", "filter": { "role": "shutter" }, "required": true },
+        { "key": "sensorId", "type": "device", "label": "Capteur intérieur", "filter": { "capability": "temperature" }, "required": true },
+        { "key": "networkDeviceId", "type": "network", "label": "Téléphone (retour)", "required": true },
+        { "key": "allowSun", "type": "bool", "label": "Autoriser en plein soleil" }
+      ]
+    },
+    "session.active": {
+      "label": "Séance active", "icon": "hand", "group": "Foyer",
+      "sentence": "Séance {sessionId} {value}",
+      "fields": [
+        { "key": "sessionId", "type": "session", "label": "Séance", "required": true },
+        { "key": "value", "type": "bool", "label": "Active", "default": true, "trueText": "active", "falseText": "inactive" }
+      ]
+    },
+    "event.kind": {
+      "label": "Type d’événement déclencheur", "icon": "device", "group": "Avancé",
+      "sentence": "Déclenché par « {value} »",
+      "fields": [{ "key": "value", "type": "enum", "label": "Événement", "required": true, "optionsRef": "triggerKinds" }]
+    }
+  },
+  "actions": {
+    "device.set": {
+      "label": "Régler un appareil", "icon": "device", "group": "Appareils",
+      "sentence": "{deviceId} : {command}",
+      "fields": [
+        { "key": "deviceId", "type": "device", "label": "Appareil", "allowEvent": true, "required": true },
+        { "key": "command", "type": "command", "label": "Commande", "required": true }
+      ]
+    },
+    "room.lights": {
+      "label": "Lumières d’une pièce", "icon": "bulb", "group": "Lumières",
+      "sentence": "{state} les lumières de {roomId}",
+      "fields": [
+        { "key": "roomId", "type": "room", "label": "Pièce", "required": true },
+        { "key": "state", "type": "enum", "label": "Action", "default": "ON", "required": true,
+          "options": [{ "value": "ON", "label": "Allumer" }, { "value": "OFF", "label": "Éteindre" }] }
+      ]
+    },
+    "home.lights.off": {
+      "label": "Éteindre toute la maison", "icon": "bulb", "group": "Lumières",
+      "sentence": "Éteindre toutes les lumières",
+      "fields": []
+    },
+    "home.lights_off_except_room": {
+      "label": "Éteindre sauf une pièce", "icon": "bulb", "group": "Lumières",
+      "sentence": "Éteindre toutes les lumières sauf {roomId} (fige le mode nuit)",
+      "fields": [{ "key": "roomId", "type": "room", "label": "Pièce gardée allumée", "required": true }]
+    },
+    "light.start_level": {
+      "label": "Allumer à un niveau", "icon": "bulb", "group": "Lumières",
+      "sentence": "Allumer {deviceId} à {value}",
+      "fields": [
+        { "key": "deviceId", "type": "device", "label": "Lumière", "filter": { "role": "light" }, "allowEvent": true, "required": true },
+        { "key": "value", "type": "level", "label": "Luminosité", "min": 1, "max": 254, "default": 127, "required": true }
+      ]
+    },
+    "light.default_white": {
+      "label": "Blanc selon le soleil", "icon": "sun", "group": "Lumières",
+      "sentence": "Mettre {deviceId} en blanc adapté à l’heure",
+      "fields": [{ "key": "deviceId", "type": "device", "label": "Lumière", "filter": { "role": "light" }, "allowEvent": true, "required": true }]
+    },
+    "light.ramp": {
+      "label": "Variation progressive", "icon": "lux", "group": "Lumières",
+      "sentence": "Faire varier {deviceId} de {from} à {to} en {minutes}",
+      "fields": [
+        { "key": "deviceId", "type": "device", "label": "Lumière", "filter": { "role": "light" }, "required": true },
+        { "key": "from", "type": "level", "label": "Depuis", "min": 0, "max": 254, "default": 0, "required": true },
+        { "key": "to", "type": "level", "label": "Jusqu’à", "min": 0, "max": 254, "default": 254, "required": true },
+        { "key": "minutes", "type": "number", "label": "Durée", "min": 1, "max": 120, "unit": "min", "default": 10, "required": true }
+      ]
+    },
+    "light.wake": {
+      "label": "Réveil lumineux", "icon": "sun", "group": "Lumières",
+      "sentence": "Réveil : {deviceId} de {from} à {to} en {minutes} (fin du mode nuit)",
+      "fields": [
+        { "key": "deviceId", "type": "device", "label": "Lumière", "filter": { "role": "light" }, "required": true },
+        { "key": "from", "type": "level", "label": "Depuis", "min": 1, "max": 254, "default": 1, "required": true },
+        { "key": "to", "type": "level", "label": "Jusqu’à", "min": 0, "max": 254, "default": 254, "required": true },
+        { "key": "minutes", "type": "number", "label": "Durée", "min": 1, "max": 120, "unit": "min", "default": 20, "required": true }
+      ]
+    },
+    "light.fade_off": {
+      "label": "Extinction progressive", "icon": "bulb", "group": "Lumières",
+      "sentence": "Éteindre {deviceId} progressivement en {minutes} (fige le mode nuit)",
+      "fields": [
+        { "key": "deviceId", "type": "device", "label": "Lumière", "filter": { "role": "light" }, "required": true },
+        { "key": "minutes", "type": "number", "label": "Durée", "min": 1, "max": 60, "unit": "min", "default": 15, "required": true }
+      ]
+    },
+    "room.regulate_lux": {
+      "label": "Réguler la luminosité", "icon": "lux", "group": "Lumières",
+      "sentence": "Réguler {roomId} entre {from} et {to} lux avec {sensorId}",
+      "note": "Doit être la seule action, avec un déclencheur « Nouvelle mesure de luminosité » sur le même capteur.",
+      "fields": [
+        { "key": "roomId", "type": "room", "label": "Pièce", "required": true },
+        { "key": "sensorId", "type": "device", "label": "Capteur de luminosité", "filter": { "capability": "illuminance" }, "required": true },
+        { "key": "sessionId", "type": "session", "label": "Séance", "required": true },
+        { "key": "from", "type": "number", "label": "Cible basse", "min": 1, "max": 2000, "unit": "lux", "default": 150, "required": true },
+        { "key": "to", "type": "number", "label": "Cible haute", "min": 1, "max": 2000, "unit": "lux", "default": 300, "required": true }
+      ]
+    },
+    "room.lights_off_elsewhere": {
+      "label": "Éteindre les autres pièces (obsolète)", "icon": "bulb", "group": "Obsolète", "deprecated": true,
+      "sentence": "Éteindre les autres pièces que {roomId} — ignoré par le moteur (pièce courante)",
+      "fields": [{ "key": "roomId", "type": "room", "label": "Pièce", "required": true }]
+    },
+    "room.lights_off_for_sensor": {
+      "label": "Éteindre si pièce vide (obsolète)", "icon": "bulb", "group": "Obsolète", "deprecated": true,
+      "sentence": "Éteindre la pièce de {deviceId} — ignoré par le moteur (pièce courante)",
+      "fields": [{ "key": "deviceId", "type": "device", "label": "Capteur", "allowEvent": true, "required": true }]
+    },
+    "room.shutters": {
+      "label": "Volets d’une pièce", "icon": "cover", "group": "Volets",
+      "sentence": "{state} les volets de {roomId}",
+      "fields": [
+        { "key": "roomId", "type": "room", "label": "Pièce", "required": true },
+        { "key": "state", "type": "enum", "label": "Action", "default": "OPEN", "required": true,
+          "options": [{ "value": "OPEN", "label": "Ouvrir" }, { "value": "CLOSE", "label": "Fermer" }] }
+      ]
+    },
+    "cover.close_unless_closed": {
+      "label": "Fermer un volet s’il est ouvert", "icon": "cover", "group": "Volets",
+      "sentence": "Fermer {deviceId} s’il n’est pas déjà fermé",
+      "fields": [{ "key": "deviceId", "type": "device", "label": "Volet", "filter": { "role": "shutter" }, "allowEvent": true, "required": true }]
+    },
+    "cover.open_for_sun": {
+      "label": "Ouvrir pour le soleil", "icon": "sun", "group": "Volets",
+      "sentence": "Ouvrir {deviceId} si le soleil chauffe utilement",
+      "fields": [
+        { "key": "deviceId", "type": "device", "label": "Volet", "filter": { "role": "shutter" }, "required": true },
+        { "key": "sensorId", "type": "device", "label": "Capteur intérieur", "filter": { "capability": "temperature" }, "required": true },
+        { "key": "networkDeviceId", "type": "network", "label": "Téléphone (retour)", "required": true },
+        { "key": "allowSun", "type": "bool", "label": "Autoriser en plein soleil" }
+      ]
+    },
+    "cover.open_on_return": {
+      "label": "Ouvrir au retour", "icon": "cover", "group": "Volets",
+      "sentence": "Ouvrir {deviceId} pendant le retour de {networkDeviceId}",
+      "fields": [
+        { "key": "deviceId", "type": "device", "label": "Volet", "filter": { "role": "shutter" }, "required": true },
+        { "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }
+      ]
+    },
+    "wait.delay": {
+      "label": "Petite pause", "icon": "clock", "group": "Déroulement",
+      "sentence": "Attendre {seconds}",
+      "fields": [{ "key": "seconds", "type": "number", "label": "Durée", "min": 1, "max": 30, "unit": "s", "default": 3, "required": true, "aliases": ["minutes"] }]
+    },
+    "wait.event": {
+      "label": "Attendre un événement", "icon": "clock", "group": "Déroulement",
+      "sentence": "Attendre {await} (max {timeoutMinutes}, sinon {onTimeout})",
+      "fields": [
+        { "key": "await", "type": "awaitEvents", "label": "Événement attendu", "required": true,
+          "kinds": ["device.changed", "network.enter", "network.leave", "light.turned_on", "sensor.lux", "return.motion"] },
+        { "key": "timeoutMinutes", "type": "number", "label": "Délai max", "min": 1, "max": 1440, "unit": "min", "default": 120, "required": true },
+        { "key": "onTimeout", "type": "enum", "label": "Si rien n’arrive", "default": "abort",
+          "options": [{ "value": "abort", "label": "arrêter" }, { "value": "continue", "label": "continuer" }] }
+      ]
+    },
+    "mode.set": {
+      "label": "Changer le mode", "icon": "clock", "group": "Foyer",
+      "sentence": "Passer en mode {value}",
+      "fields": [{ "key": "value", "type": "enum", "label": "Mode", "default": "home", "required": true, "optionsRef": "modes" }]
+    },
+    "home.alert": {
+      "label": "Envoyer une alerte", "icon": "hand", "group": "Foyer",
+      "sentence": "Alerte : « {value} »",
+      "fields": [{ "key": "value", "type": "text", "label": "Message", "max": 240, "required": true }]
+    },
+    "session.set": {
+      "label": "Démarrer / finir une séance", "icon": "hand", "group": "Foyer",
+      "sentence": "Séance {sessionId} : {value}",
+      "fields": [
+        { "key": "sessionId", "type": "session", "label": "Séance", "required": true },
+        { "key": "value", "type": "bool", "label": "Active", "default": true, "trueText": "démarrer", "falseText": "terminer" }
+      ]
+    },
+    "return.arm": {
+      "label": "Démarrer le parcours retour", "icon": "arrive", "group": "Parcours retour",
+      "sentence": "Démarrer le parcours retour de {networkDeviceId} (arrête le scénario si l’arrivée est invalide)",
+      "fields": [{ "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }]
+    },
+    "return.consume": {
+      "label": "Valider le passage", "icon": "motion", "group": "Parcours retour",
+      "sentence": "Valider le passage du retour de {networkDeviceId}",
+      "fields": [{ "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }]
+    },
+    "return.finish": {
+      "label": "Terminer le parcours retour", "icon": "hand", "group": "Parcours retour",
+      "sentence": "Terminer le parcours retour de {networkDeviceId}",
+      "fields": [{ "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }]
+    },
+    "return.cancel": {
+      "label": "Annuler le parcours retour", "icon": "leave", "group": "Parcours retour",
+      "sentence": "Annuler le parcours retour de {networkDeviceId} et arrêter le scénario",
+      "fields": [{ "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }]
+    },
+    "home.end_return": {
+      "label": "Clore le parcours retour", "icon": "leave", "group": "Parcours retour",
+      "sentence": "Clore le parcours retour de {networkDeviceId} et continuer",
+      "fields": [{ "key": "networkDeviceId", "type": "network", "label": "Téléphone", "required": true }]
+    }
+  },
+  "optionSets": {
+    "modes": [
+      { "value": "home", "label": "Présent" },
+      { "value": "away", "label": "Absent" },
+      { "value": "vacation", "label": "Vacances" },
+      { "value": "weekday", "label": "Semaine" },
+      { "value": "weekend", "label": "Week-end" }
+    ]
+  }
+}
