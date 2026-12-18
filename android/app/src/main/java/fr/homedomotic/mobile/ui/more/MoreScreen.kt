@@ -1,6 +1,33 @@
 package fr.homedomotic.mobile.ui.more
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import fr.homedomotic.mobile.HomeModes
+import fr.homedomotic.mobile.ui.mode.modeColor
+import fr.homedomotic.mobile.ui.mode.modeIcon
+import fr.homedomotic.mobile.ui.theme.SurfaceHigh
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -16,78 +43,65 @@ import fr.homedomotic.mobile.ui.login.LoginScreen
 import fr.homedomotic.mobile.ui.theme.Gold
 import fr.homedomotic.mobile.ui.theme.Soft
 
+private data class MoreEntry(val page: String, val icon: ImageVector, val title: String, val subtitle: String)
+
+private val moreEntries = listOf(
+    MoreEntry("equipments", Icons.Rounded.Devices, "Équipements", "Tous les appareils, recherche, favoris"),
+    MoreEntry("plan", Icons.Rounded.Map, "Plan", "Pièces dessinées et placement des appareils"),
+    MoreEntry("energy", Icons.Rounded.Bolt, "Énergie", "Tempo, Linky, coût et prises"),
+    MoreEntry("metrics", Icons.Rounded.ShowChart, "Mesures", "Courbes température / humidité"),
+    MoreEntry("activity", Icons.Rounded.History, "Activité", "Exécutions et journal « pourquoi » (Pi)"),
+    MoreEntry("health", Icons.Rounded.HealthAndSafety, "Santé Zigbee", "Appareils hors ligne, pièce courante (Pi)"),
+    MoreEntry("backup", Icons.Rounded.Backup, "Sauvegarde", "Exporter ou restaurer la configuration (Pi)"),
+)
+
 @Composable
 fun MoreScreen(
     state: MobileState,
     controller: MobileController,
     advanced: () -> Unit,
-    onMetrics: () -> Unit,
-    onEnergy: () -> Unit,
-    onActivity: () -> Unit,
-    onHealth: () -> Unit,
-    onBackup: () -> Unit,
-    onEquipments: () -> Unit = {},
+    onMode: () -> Unit,
+    onPage: (String) -> Unit,
 ) {
-    Heading("Plus", "Association, mesures et compte")
+    Heading("Plus", "Réglages, outils et compte")
+    val mode = HomeModes.current(state.config)
+    MoreRow(modeIcon(mode), "Mode de la maison", "${HomeModes.label(mode)} · exceptions de journée", modeColor(mode), onMode)
+    moreEntries.forEach { entry ->
+        val subtitle = if (entry.page == "health") state.healthSummary ?: entry.subtitle else entry.subtitle
+        MoreRow(entry.icon, entry.title, subtitle, Gold) { onPage(entry.page) }
+    }
+    MoreRow(Icons.Rounded.Code, "Outils avancés", "Éditeur JSON, scénarios guidés complets", Soft, advanced)
     DeviceJoinCard(state, controller)
     Tile {
-        Text("Équipements", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text("Tous les appareils, filtres et favoris Accueil.", color = Soft)
-        OutlinedButton(onClick = onEquipments, modifier = Modifier.fillMaxWidth()) { Text("Ouvrir les équipements") }
-    }
-    Tile {
-        Text("Énergie", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text("Index Tempo Linky, couleur du jour et coût estimé.", color = Soft)
-        OutlinedButton(onClick = onEnergy, modifier = Modifier.fillMaxWidth()) { Text("Ouvrir l’énergie") }
-    }
-    Tile {
-        Text("Activité", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text("Timeline des scénarios et journal « pourquoi ».", color = Soft)
-        OutlinedButton(onClick = onActivity, modifier = Modifier.fillMaxWidth()) { Text("Ouvrir l’activité") }
-    }
-    Tile {
-        Text("Santé Zigbee", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text(state.healthSummary ?: "Appareils hors ligne regroupés.", color = Soft)
-        OutlinedButton(onClick = onHealth, modifier = Modifier.fillMaxWidth()) { Text("Ouvrir la santé") }
-    }
-    Tile {
-        Text("Sauvegarde", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text("Exporter ou restaurer la configuration du Pi.", color = Soft)
-        OutlinedButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) { Text("Ouvrir la sauvegarde") }
-    }
-    Tile {
-        Text("Mesures", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text("Courbes horaires de température et d’humidité.", color = Soft)
-        OutlinedButton(onClick = onMetrics, modifier = Modifier.fillMaxWidth()) { Text("Ouvrir les mesures") }
-    }
-    Tile {
-        Text("Outils avancés", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text("Éditeur JSON et scénarios guidés complets.", color = Soft)
-        Button(onClick = advanced, modifier = Modifier.fillMaxWidth()) { Text("Ouvrir les outils avancés") }
-    }
-    Tile {
-        Text("Foyer", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Text("Raccourcis", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "Les comptes Supabase du même foyer partagent appareils et commandes (RLS). L’invitation par lien arrivera plus tard.",
-            color = Soft
+            "Widget « HomeDomotic » (mode + scénarios épinglés), tuile Réglages rapides « Lumières maison » " +
+                "et appui long sur l’icône de l’app pour vos scénarios épinglés.",
+            color = Soft, fontSize = 14.sp
         )
-        Text("Aperçu U6 — pas d’envoi d’invitation dans cette version.", color = Soft, fontSize = 13.sp)
     }
     Tile {
-        Text("Widgets & raccourcis", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            "Un widget Accueil stub et des raccourcis de scènes sont déclarés ; le pin sur l’écran d’accueil viendra ensuite.",
-            color = Soft
-        )
-        Text("Aperçu U7.", color = Soft, fontSize = 13.sp)
-    }
-    Tile {
-        Text("Connexion", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Text("Connexion", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Text("Source actuelle : ${state.source}", color = Soft)
-        Text("Le Pi local est utilisé en priorité lorsqu’il est joignable.", color = Soft)
+        Text("Le Pi local est utilisé en priorité lorsqu’il est joignable.", color = Soft, fontSize = 13.sp)
         if (controller.hasRemoteSession()) OutlinedButton(onClick = controller::signOut) { Text("Déconnecter Supabase") }
     }
     if (state.source == "Hors ligne" && !controller.hasRemoteSession()) LoginScreen(controller)
+}
+
+@Composable
+private fun MoreRow(icon: ImageVector, title: String, subtitle: String, tint: Color, onClick: () -> Unit) {
+    Surface(onClick = onClick, color = SurfaceHigh, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(subtitle, color = Soft, fontSize = 13.sp)
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Soft)
+        }
+    }
 }
 
 @Composable

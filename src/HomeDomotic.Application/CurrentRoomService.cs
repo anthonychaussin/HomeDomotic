@@ -353,17 +353,7 @@ public sealed class CurrentRoomService(
         return true;
     }
 
-    private async Task<bool> IsVacationPausedAsync()
-    {
-        var fact = await config.GetFactAsync(VacationPauseFactKey);
-        if (fact is null) return false;
-        if (fact.Value.ValueKind == JsonValueKind.True) return true;
-        if (fact.Value.ValueKind == JsonValueKind.Object &&
-            fact.Value.TryGetProperty("active", out var active) &&
-            active.ValueKind == JsonValueKind.True)
-            return true;
-        return false;
-    }
+    private Task<bool> IsVacationPausedAsync() => VacationPause.IsActiveAsync(config);
 
     private async Task EnsureTrackerAsync()
     {

@@ -37,7 +37,7 @@ class AdvancedActivity : Activity() {
     private val accent = Color.rgb(201, 52, 78)
     private val foregroundColor = Color.rgb(255, 244, 246)
     private val secondary = Color.rgb(221, 181, 190)
-    private val api by lazy { SupabaseApi(this) }
+    private val api by lazy { SupabaseApi.shared(this) }
     private val local by lazy { LocalApi(this) }
     private var active: MobileApi = api
     private val cache by lazy { ConfigCache(this) }

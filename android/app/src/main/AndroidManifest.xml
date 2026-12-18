@@ -5,7 +5,7 @@
 
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/HomeDomoticTheme" android:usesCleartextTraffic="false" android:allowBackup="false">
         <activity android:name=".AdvancedActivity" android:exported="false" />
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -20,7 +20,7 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
-        <!-- Stub U7 : widget Accueil (ouvre l’app uniquement). -->
+        <!-- Widget Accueil : mode + scénarios épinglés. -->
         <receiver
             android:name=".widget.SceneWidgetProvider"
             android:exported="true"
@@ -32,5 +32,16 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/scene_widget_info" />
         </receiver>
+        <receiver android:name=".widget.QuickActionReceiver" android:exported="false" />
+        <service
+            android:name=".tile.LightsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_lights"
+            android:label="@string/tile_lights_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

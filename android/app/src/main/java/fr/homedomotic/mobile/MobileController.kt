@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,8 +45,23 @@ data class MobileState(
     val energyDeviceId: String? = null,
     val energyPoints: List<LinkyPoint> = emptyList(),
     val energyRangeLabel: String = "Aujourd’hui",
-    val energyBusy: Boolean = false
+    val energyBusy: Boolean = false,
+    /** Appareils avec une commande envoyée mais pas encore confirmée par leur état. */
+    val pending: Set<String> = emptySet()
 )
+
+/** Modes de présence pilotables depuis l'app (config `mode`). */
+object HomeModes {
+    val values = listOf("home", "away", "vacation")
+    fun label(value: String) = when (value) {
+        "away" -> "Absent"
+        "vacation" -> "Vacances"
+        else -> "Présent"
+    }
+    fun current(config: List<ConfigDocument>): String =
+        config.firstOrNull { it.kind == "mode" && !it.deleted }?.data?.optString("value")
+            ?.takeIf { it in values } ?: "home"
+}
 
 /** Owns network and cache work. Compose only reads immutable snapshots. */
 class MobileController(context: Context) {
@@ -54,8 +70,14 @@ class MobileController(context: Context) {
     private val preferences = this.context.getSharedPreferences("mobile-favorites", Context.MODE_PRIVATE)
     private val pinPreferences = this.context.getSharedPreferences("mobile-pinned-scenarios", Context.MODE_PRIVATE)
     private val local = LocalApi(this.context)
-    private val remote = SupabaseApi(this.context)
+    private val remote = SupabaseApi.shared(this.context)
     private val worker = Executors.newSingleThreadExecutor()
+    /** Commandes et relectures d'état légères : ne pas attendre derrière une synchro complète. */
+    private val commandWorker = Executors.newSingleThreadExecutor()
+    private data class PendingCommand(val property: String, val value: Any?, val until: Long)
+    private val pendingCommands = java.util.concurrent.ConcurrentHashMap<String, PendingCommand>()
+    /** Mis à jour par l'activité : le polling s'arrête en arrière-plan. */
+    @Volatile var foreground = true
     private val joinWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var joinGeneration = 0
@@ -80,6 +102,8 @@ class MobileController(context: Context) {
         refresh()
     }
 
+    val appContext: Context get() = context
+    fun showMessage(message: String) = update { it.copy(message = message) }
     fun hasRemoteSession() = remote.canRestoreSession()
     fun isLocallyPaired() = local.isPaired()
     private fun favorites(homeId: String) = preferences.getStringSet(homeId, emptySet())?.toSet() ?: emptySet()
@@ -135,10 +159,11 @@ class MobileController(context: Context) {
         val next = state.pinnedScenarios.toMutableSet().apply { if (!add(scenarioId)) remove(scenarioId) }
         pinPreferences.edit().putStringSet(homeId, next).apply()
         update { it.copy(pinnedScenarios = next) }
+        publishShortcutsAndWidgets(cache.list(homeId), next)
     }
     private fun update(change: (MobileState) -> MobileState) { main.post { state = change(state) } }
     private fun task(label: String, action: () -> Unit) {
-        update { it.copy(busy = true, message = label) }
+        update { it.copy(busy = true) }
         worker.execute {
             try { action() }
             catch (error: Exception) { update { it.copy(message = error.message ?: "Une erreur est survenue.") } }
@@ -157,11 +182,11 @@ class MobileController(context: Context) {
     /** Actualisation sans bandeau « busy » (polling arrière-plan). */
     fun refreshQuiet() {
         worker.execute {
-            runCatching { refreshNow() }
+            runCatching { refreshNow(quiet = true) }
         }
     }
 
-    private fun refreshNow() {
+    private fun refreshNow(quiet: Boolean = false) {
         try {
             val (api, home) = backend()
             active = api
@@ -179,11 +204,12 @@ class MobileController(context: Context) {
             val runs = if (api === remote) runCatching { remote.scenarioRuns(home.id) }.getOrDefault(emptyList()) else emptyList()
             update {
                 it.copy(
-                    home = home, devices = devices, favorites = favSet,
+                    home = home, devices = overlay(devices), pending = pendingCommands.keys.toSet(), favorites = favSet,
                     pinnedScenarios = pinned(home.id), config = config, commands = commands,
                     source = if (api === local) "Pi local" else "Supabase", scenarioRuns = runs, message = null
                 )
             }
+            publishShortcutsAndWidgets(config, pinned(home.id))
             if (api === local) runCatching { scanLocalAlerts(config) }
         } catch (error: Exception) {
             active = null
@@ -199,7 +225,7 @@ class MobileController(context: Context) {
                     favorites = home?.let { cached -> favorites(cached.id) } ?: emptySet(),
                     pinnedScenarios = home?.let { cached -> pinned(cached.id) } ?: emptySet(),
                     config = home?.let { cached -> cache.list(cached.id) } ?: emptyList(),
-                    source = "Hors ligne", message = message
+                    source = "Hors ligne", message = if (quiet) it.message else message
                 )
             }
         }
@@ -231,34 +257,175 @@ class MobileController(context: Context) {
         refresh()
     }
 
-    fun send(device: Device, property: String, value: Any) = task("Commande en cours…") {
-        val (api, home) = backend()
-        api.send(home.id, device.id, property, value)
-        refreshNow()
-        update { if (it.source == "Hors ligne") it else it.copy(message = "Commande publiée ; attente de l’état remonté par l’appareil.") }
+    /** Raccourcis d'app (appui long) + widget, à partir de la config en cache. */
+    @Volatile private var lastShortcutSignature: String? = null
+
+    private fun publishShortcutsAndWidgets(config: List<ConfigDocument>, pinnedIds: Set<String>) {
+        runCatching {
+            val pinnedDocs = config.filter {
+                it.kind == "automation" && !it.deleted && it.id in pinnedIds && !ScenarioLabels.isArchived(it)
+            }
+            val mode = HomeModes.current(config)
+            val signature = mode + "|" + pinnedDocs.joinToString(",") { it.id + "=" + it.data.optString("name") }
+            if (signature == lastShortcutSignature) return@runCatching
+            lastShortcutSignature = signature
+            QuickActions.publishShortcuts(context, pinnedDocs, mode)
+            fr.homedomotic.mobile.widget.SceneWidgetProvider.updateAll(context)
+        }
     }
 
-    fun setRoomLights(roomId: String, power: String) = task("Commande pièce…") {
-        val (api, home) = backend()
-        val assignments = cache.list(home.id, "assignment").filter {
-            !it.deleted && it.data.optString("roomId") == roomId
+    fun clearMessage() = update { it.copy(message = null) }
+
+    /**
+     * Commande optimiste : la carte change tout de suite (marquée « en attente »),
+     * puis on relit seulement les appareils jusqu'à confirmation (≈ 10 s max).
+     */
+    fun send(device: Device, property: String, value: Any) = sendMany(listOf(Triple(device, property, value)))
+
+    private fun sendMany(commands: List<Triple<Device, String, Any>>, done: String? = null) {
+        if (commands.isEmpty()) { update { it.copy(message = done ?: "Aucun appareil concerné.") }; return }
+        val until = SystemClock.elapsedRealtime() + 10_000
+        commands.forEach { (device, property, value) ->
+            val shown = if (property in overlayProperties && (value is String || value is Number)) value else null
+            pendingCommands[device.id] = PendingCommand(property, shown, if (shown == null) until - 6_000 else until)
         }
-        val devices = api.devices(home.id)
-        var sent = 0
-        assignments.forEach { assignment ->
-            val device = devices.firstOrNull { it.id == assignment.data.optString("deviceId") } ?: return@forEach
-            val role = assignment.data.optString("role")
-            val profile = fr.homedomotic.mobile.device.DeviceProfile.resolve(device, role.ifBlank { null })
-            if (profile is fr.homedomotic.mobile.device.DeviceProfile.Light && profile.canPower) {
-                api.send(home.id, device.id, "state", power)
-                sent++
+        update { it.copy(devices = overlay(it.devices), pending = pendingCommands.keys.toSet()) }
+        commandWorker.execute {
+            val failures = mutableListOf<String>()
+            var target = runCatching { fastBackend() }
+            var retried = false
+            commands.forEach { (device, property, value) ->
+                var result = target.mapCatching { (api, home) -> api.send(home.id, device.id, property, value) }
+                if (result.isFailure && !retried) {
+                    // Le transport mémorisé a pu changer (sortie du Wi-Fi) : redétecter une fois.
+                    retried = true
+                    active = null
+                    target = runCatching { backend().also { active = it.first } }
+                    result = target.mapCatching { (api, home) -> api.send(home.id, device.id, property, value) }
+                }
+                if (result.isFailure) {
+                    pendingCommands.remove(device.id)
+                    failures += device.name + " : " + (result.exceptionOrNull()?.message ?: "erreur")
+                }
+            }
+            if (failures.isNotEmpty()) {
+                active = null
+                update { it.copy(message = "Commande non envoyée — " + failures.first() +
+                    if (failures.size > 1) " (+${failures.size - 1})" else "") }
+            } else if (done != null) update { it.copy(message = done) }
+            listOf(1_200L, 3_000L, 6_000L, 10_500L).forEach { main.postDelayed({ refreshDevices() }, it) }
+        }
+    }
+
+    /** Relit uniquement l'état des appareils (polling et suivi de commande). */
+    fun refreshDevices() {
+        commandWorker.execute {
+            runCatching {
+                val (api, home) = fastBackend()
+                val devices = api.devices(home.id)
+                cache.saveDevices(home.id, devices)
+                update { it.copy(devices = overlay(devices), pending = pendingCommands.keys.toSet(),
+                    source = if (api === local) "Pi local" else "Supabase") }
+            }.onFailure { active = null }
+        }
+    }
+
+    private fun fastBackend(): Pair<MobileApi, Home> {
+        val api = active
+        val home = state.home
+        if (api != null && home != null) return api to home
+        return backend().also { active = it.first }
+    }
+
+    /** Applique les valeurs attendues tant qu'elles ne sont ni confirmées ni expirées. */
+    private fun overlay(devices: List<Device>): List<Device> {
+        val now = SystemClock.elapsedRealtime()
+        val unconfirmed = mutableListOf<String>()
+        val result = devices.map { device ->
+            val pending = pendingCommands[device.id] ?: return@map device
+            val actual = device.stateJson().opt(pending.property)
+            when {
+                pending.value != null && sameValue(actual, pending.value) -> { pendingCommands.remove(device.id); device }
+                now > pending.until -> {
+                    pendingCommands.remove(device.id)
+                    if (pending.property == "state" && pending.value in setOf("ON", "OFF")) unconfirmed += device.name
+                    device
+                }
+                pending.value == null -> device
+                else -> device.copy(state = device.stateJson().put(pending.property, pending.value).toString())
             }
         }
-        refreshNow()
-        update {
-            it.copy(message = if (sent == 0) "Aucune lumière dans cette pièce."
-            else "Commande envoyée à $sent lumière(s) ; attente des états remontés.")
+        if (unconfirmed.isNotEmpty()) main.post {
+            state = state.copy(message = unconfirmed.joinToString(", ") + " n’a pas confirmé la commande.")
         }
+        return result
+    }
+
+    private fun sameValue(actual: Any?, expected: Any): Boolean = when {
+        actual == null || actual == JSONObject.NULL -> false
+        actual is Number && expected is Number -> kotlin.math.abs(actual.toDouble() - expected.toDouble()) <= 2.0
+        else -> actual.toString().equals(expected.toString(), ignoreCase = true)
+    }
+
+    // Pas « position » : l’UI envoie un % d’ouverture, l’état remonte la position rouleau Z2M.
+    private val overlayProperties = setOf("state", "brightness", "color_temp")
+
+    private fun roomProfiles(roomId: String?): List<fr.homedomotic.mobile.device.DeviceProfile> {
+        val assignments = state.config.filter { it.kind == "assignment" && !it.deleted }
+            .associateBy { it.data.optString("deviceId") }
+        return state.devices.mapNotNull { device ->
+            val assignment = assignments[device.id]?.data
+            if (roomId != null && assignment?.optString("roomId") != roomId) return@mapNotNull null
+            if (device.availability == "offline") return@mapNotNull null
+            fr.homedomotic.mobile.device.DeviceProfile.resolve(
+                device, assignment?.optString("role")?.ifBlank { null },
+                assignment?.optString("coverPositionScale") == "closure"
+            )
+        }
+    }
+
+    /** Lumières d'une pièce (roomId) ou de toute la maison (null). */
+    fun setRoomLights(roomId: String?, power: String) {
+        val lights = roomProfiles(roomId).filterIsInstance<fr.homedomotic.mobile.device.DeviceProfile.Light>()
+            .filter { it.canPower && it.powerOn != (power == "ON") }
+        sendMany(lights.map { Triple(it.device, "state", power) },
+            if (lights.isEmpty()) if (power == "ON") "Lumières déjà allumées." else "Lumières déjà éteintes." else null)
+    }
+
+    /** Volets d'une pièce (roomId) ou de toute la maison (null) : OPEN / CLOSE / STOP. */
+    fun setRoomCovers(roomId: String?, command: String) {
+        val covers = roomProfiles(roomId).filterIsInstance<fr.homedomotic.mobile.device.DeviceProfile.Cover>()
+            .filter { it.canState && (it.stateValues.isEmpty() || command in it.stateValues) }
+        sendMany(covers.map { Triple(it.device, "state", command) }, if (covers.isEmpty()) "Aucun volet pilotable." else null)
+    }
+
+    fun setMode(value: String) = task("Changement de mode…") {
+        require(value in HomeModes.values) { "Mode inconnu." }
+        val home = state.home ?: cache.home() ?: error("Foyer indisponible.")
+        val previous = cache.list(home.id, "mode").firstOrNull { !it.deleted }
+        cache.saveLocal(home.id, "mode", JSONObject().put("value", value).put("source", "manual"), previous?.id)
+        val synced = runCatching { (active ?: backend().first).let { cache.sync(it, home.id) } }.isSuccess
+        publishShortcutsAndWidgets(cache.list(home.id), pinned(home.id))
+        update {
+            it.copy(config = cache.list(home.id), message = "Mode ${HomeModes.label(value)} " +
+                if (synced) "activé." else "enregistré ; il sera envoyé au Pi à la prochaine connexion.")
+        }
+    }
+
+    fun addScheduleException(date: String, profile: String) = task("Exception…") {
+        require(Regex("""\d{4}-\d{2}-\d{2}""").matches(date)) { "Date invalide (AAAA-MM-JJ)." }
+        require(profile in setOf("weekday", "weekend", "away")) { "Profil invalide." }
+        val home = state.home ?: error("Foyer indisponible.")
+        cache.saveLocal(home.id, "schedule_exception", JSONObject().put("date", date).put("profile", profile))
+        runCatching { active?.let { cache.sync(it, home.id) } }
+        update { it.copy(config = cache.list(home.id), message = "Exception du $date enregistrée.") }
+    }
+
+    fun deleteConfig(item: ConfigDocument) = task("Suppression…") {
+        val home = state.home ?: error("Foyer indisponible.")
+        cache.deleteLocal(home.id, item)
+        runCatching { active?.let { cache.sync(it, home.id) } }
+        update { it.copy(config = cache.list(home.id), message = null) }
     }
 
     fun rename(device: Device, name: String) = task("Renommage…") {
@@ -312,7 +479,17 @@ class MobileController(context: Context) {
         update { it.copy(config = cache.list(home.id), message = "Scénario supprimé.") }
     }
 
-    fun runScenario(item: ConfigDocument) = task("Lancement du scénario…") {
+    fun runScenario(item: ConfigDocument) = task("Lancement du scénario…") { runScenarioNow(item) }
+
+    /** Raccourcis / widget : l'état n'est peut-être pas encore chargé, on lit le cache. */
+    fun runScenarioById(id: String) = task("Lancement du scénario…") {
+        val home = state.home ?: cache.home() ?: error("Foyer indisponible.")
+        val item = cache.list(home.id, "automation").firstOrNull { it.id == id && !it.deleted }
+            ?: error("Scénario introuvable.")
+        runScenarioNow(item)
+    }
+
+    private fun runScenarioNow(item: ConfigDocument) {
         val (api, home) = backend()
         val requestId = java.util.UUID.randomUUID().toString()
         if (api === local) {
@@ -723,5 +900,5 @@ class MobileController(context: Context) {
         update { it.copy(config = cache.list(home.id), message = "Prix et abonnement Tempo enregistrés.") }
     }
 
-    fun close() { joinGeneration++; worker.shutdownNow(); joinWorker.shutdownNow() }
+    fun close() { joinGeneration++; worker.shutdownNow(); joinWorker.shutdownNow(); commandWorker.shutdownNow() }
 }

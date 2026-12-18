@@ -4,12 +4,18 @@ Application native Kotlin dans `app/`, à ouvrir depuis ce dossier dans Android 
 
 ## Repères et parcours
 
-- `MainActivity.kt` : scaffold Compose (Accueil, Maison, Scénarios, Plus), feuille rapide et fiche détail.
+- `MainActivity.kt` : scaffold Compose avec 4 onglets (Accueil, Pièces, Scénarios, Plus) et une pile `Screen` (détail appareil, pièce, sous-page Plus) dépilée par `BackHandler`. Contient aussi le tirer-pour-actualiser, les messages en snackbar et le polling au premier plan (5 s sur le Pi, 15 s via Supabase).
+- `ui/home/HomeScreen.kt` : tableau de bord avec le bandeau de mode, le résumé maison (lumières allumées, volets, T°, hors ligne et piles) et les scénarios épinglés. Chaque pièce a une carte avec sa T°, un bouton lumière de pièce et ses favoris.
+- `ui/rooms/` : `RoomModel.kt` (`buildRooms` donne tous les appareils sauf `remote`, `houseStats`) et `RoomScreens.kt` (liste des pièces, et vue pièce avec contrôles inline : switch, luminosité, ▲ ■ ▼).
+- `ui/mode/ModeSheet.kt` : mode Présent / Absent / Vacances (config `mode`, `source: manual`) et exceptions de journée (`schedule_exception`). Côté Pi, `mode = vacation` suspend la pièce courante et les automatisations (`VacationPause`).
+- `MobileController.send` est optimiste : la valeur attendue est appliquée tout de suite et `state.pending` affiche un spinner. Ensuite, seuls les appareils sont relus, jusqu'à confirmation (10 s maximum). `position` n'est pas superposée, car l'UI envoie un % d'ouverture et l'état remonte la position rouleau.
+- `QuickActions.kt` regroupe les actions hors UI : widget (`widget/SceneWidgetProvider` + `QuickActionReceiver`), tuile `tile/LightsTileService` et raccourcis dynamiques. Les intents vers `MainActivity` (exportée) portent un jeton privé à l'installation : ne jamais exécuter une action d'intent sans `trustedAction`.
+- `SupabaseApi.shared(context)` est la session unique du process, car les jetons de rafraîchissement tournent.
 - `device/DeviceProfile.kt` et `CapabilityAccess.kt` : résolution objet Light / Sensor / Cover / Switch / Remote / Generic à partir des capacités, de l'état et du rôle d'affectation. `DeviceRoles` aligne les libellés web (`remote` = télécommande masquée de l'Accueil). Pas d'écran dédié par appareil.
 - `ui/controls/` : panneaux partagés (`LightControls`, `CoverControls`, `SensorReadings`, `GenericControls`, `ColorControls`).
-- `ui/home/HomeScreen.kt` : accueil par pièces (`buildRoomSections` exclut `remote`) ; `ui/device/` : carte (fond Light teinté), sheet, détail (édition du type via `setDeviceRole`).
+- `ui/device/` : carte (icône Material selon l'état, spinner en attente), `DeviceActions.kt` (`primaryAction`, `deviceIcon`), sheet, détail (édition du type via `setDeviceRole`).
 - `ScenarioScreen.kt` : grille sans archivés par défaut, pastilles déclencheur humaines, détail visuel (pas de dump JSON), actions icônes ; éditeur guidé avec `wait.event`. `ScenarioLabels.kt` aligne les libellés sur le web. `MobileController.kt` : réseau, cache, commandes, `setRoomLights`, `setDeviceRole`, `duplicateScenario`.
-- Accueil : clic icône = toggle Light / Switch / Cover ; le reste de la carte ouvre le détail / sheet.
+- Accueil et pièce : un clic sur l'icône bascule Light / Switch / Cover (`primaryAction`), le reste de la carte ouvre le détail.
 - `AdvancedActivity.kt` : outils legacy (JSON, scénarios guidés complets, historique capteur).
 - `app/build.gradle.kts` lit `mobile-config.properties` pour `BuildConfig.SUPABASE_URL` et `BuildConfig.SUPABASE_PUBLISHABLE_KEY`.
 

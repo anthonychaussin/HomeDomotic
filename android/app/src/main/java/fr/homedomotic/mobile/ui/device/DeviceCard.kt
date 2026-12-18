@@ -1,6 +1,7 @@
 package fr.homedomotic.mobile.ui.device
 
 import fr.homedomotic.mobile.device.observedSummary
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,10 +31,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.homedomotic.mobile.device.DeviceProfile
-import fr.homedomotic.mobile.device.IconKind
 import fr.homedomotic.mobile.ui.theme.Danger
 import fr.homedomotic.mobile.ui.theme.Gold
-import fr.homedomotic.mobile.ui.theme.Mint
+import fr.homedomotic.mobile.ui.theme.OnSurface
 import fr.homedomotic.mobile.ui.theme.Soft
 import fr.homedomotic.mobile.ui.theme.SurfaceHigh
 import kotlin.math.roundToInt
@@ -40,51 +42,81 @@ import kotlin.math.roundToInt
 fun DeviceCard(
     profile: DeviceProfile,
     onIconClick: () -> Unit,
-    onOpen: () -> Unit
+    onOpen: () -> Unit,
+    pending: Boolean = false
 ) {
     val offline = profile.device.availability == "offline"
+    val active = !offline && profile.isActive()
     Surface(
+        onClick = onOpen,
         color = cardBackground(profile, offline),
         shape = RoundedCornerShape(16.dp),
+        border = if (active) BorderStroke(1.dp, (profile.accentColor ?: Gold).copy(alpha = 0.7f)) else null,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             Modifier
                 .then(
-                    if (profile is DeviceProfile.Light && !offline && profile.powerOn != false) {
+                    if (profile is DeviceProfile.Light && !offline && profile.powerOn == true) {
                         Modifier.background(lightCardBrush(profile), RoundedCornerShape(16.dp))
                     } else Modifier
                 )
-                .padding(12.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(profile.accentColor ?: Mint)
+                    .background(
+                        when {
+                            offline -> Color(0xFF3A2A2E)
+                            active -> profile.accentColor ?: Gold
+                            else -> Color(0xFF34404F)
+                        }
+                    )
                     .clickable(onClick = onIconClick)
                     .semantics { contentDescription = iconActionLabel(profile) },
                 contentAlignment = Alignment.Center
             ) {
-                Text(iconGlyph(profile.iconKind), fontSize = 20.sp, color = Color(0xFF10151E))
+                Icon(
+                    deviceIcon(profile),
+                    contentDescription = null,
+                    tint = if (active) Color(0xFF10151E) else Soft,
+                    modifier = Modifier.size(24.dp)
+                )
+                if (pending) CircularProgressIndicator(
+                    modifier = Modifier.size(44.dp),
+                    strokeWidth = 2.5.dp,
+                    color = Gold
+                )
             }
-            Spacer(Modifier.width(12.dp))
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clickable(onClick = onOpen)
-            ) {
-                Text(profile.device.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    if (offline) "Hors ligne · ${profile.observedSummary()}" else profile.observedSummary(),
-                    color = if (offline) Danger else Soft,
+                    profile.device.name,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    when {
+                        pending -> "Envoi…"
+                        offline -> "Hors ligne"
+                        else -> profile.observedSummary()
+                    },
+                    color = when {
+                        pending -> Gold
+                        offline -> Danger
+                        active -> OnSurface
+                        else -> Soft
+                    },
                     fontSize = 13.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Text("›", color = Gold, fontSize = 24.sp, modifier = Modifier.clickable(onClick = onOpen))
         }
     }
 }
@@ -125,13 +157,4 @@ private fun iconActionLabel(profile: DeviceProfile): String = when (profile) {
         }
     } else "Contrôler ${profile.device.name}"
     else -> "Contrôler ${profile.device.name}"
-}
-
-private fun iconGlyph(kind: IconKind): String = when (kind) {
-    IconKind.Light -> "☀"
-    IconKind.Sensor -> "◎"
-    IconKind.Cover -> "≡"
-    IconKind.Switch -> "⏻"
-    IconKind.Remote -> "▤"
-    IconKind.Generic -> "•"
 }

@@ -1462,15 +1462,7 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         }
     }
 
-    private async Task<bool> IsVacationPausedAsync()
-    {
-        var fact = await config.GetFactAsync(CurrentRoomService.VacationPauseFactKey);
-        if (fact is null) return false;
-        if (fact.Value.ValueKind == JsonValueKind.True) return true;
-        return fact.Value.ValueKind == JsonValueKind.Object &&
-               fact.Value.TryGetProperty("active", out var active) &&
-               active.ValueKind == JsonValueKind.True;
-    }
+    private Task<bool> IsVacationPausedAsync() => VacationPause.IsActiveAsync(config);
 
     private static readonly TimeSpan ManualOnGrace = TimeSpan.FromMinutes(30);
     private static readonly HashSet<string> ManualOnSources = new(StringComparer.OrdinalIgnoreCase)

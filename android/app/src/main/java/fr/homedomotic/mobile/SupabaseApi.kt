@@ -18,7 +18,13 @@ data class PresetDocument(val id: String,val title: String,val description: Stri
 
 /** La clé publique identifie l'app ; l'accès aux lignes est limité par Auth + RLS. */
 class SupabaseApi(context: Context) : MobileApi {
-    companion object { const val AUTH_REDIRECT = "fr.homedomotic.mobile://auth" }
+    companion object {
+        const val AUTH_REDIRECT = "fr.homedomotic.mobile://auth"
+        @Volatile private var shared: SupabaseApi? = null
+        /** Instance unique du process : app, widget et tuile partagent la même session (jetons tournants). */
+        fun shared(context: Context): SupabaseApi =
+            shared ?: synchronized(this) { shared ?: SupabaseApi(context.applicationContext).also { shared = it } }
+    }
     private val base = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val key = BuildConfig.SUPABASE_PUBLISHABLE_KEY
     private var accessToken: String? = null
@@ -31,6 +37,8 @@ class SupabaseApi(context: Context) : MobileApi {
 
     fun restoreSession(): Boolean {
         if (accessToken != null) return true
+        // Une autre instance (outils avancés) a pu faire tourner le jeton : relire le stockage.
+        refreshToken = sessionStore.load() ?: refreshToken
         val refresh = refreshToken ?: return false
         val result = raw("POST", "auth/v1/token?grant_type=refresh_token",
             JSONObject().put("refresh_token", refresh), false, null)
