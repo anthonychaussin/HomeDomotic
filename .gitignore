@@ -13,3 +13,17 @@ zigbee2mqtt/log/
 android/**/mobile-config.properties
 android/**/*.jks
 android/**/*.keystore
+
+# Produits de build et paquets de déploiement temporaires
+node_modules/
+tmp-publish-*/
+tmp-pi-*.tgz
+
+# Données personnelles du foyer : captures, relevés, sauvegardes
+tmp-captures/
+tmp-vacances-backup.json
+.codex-attachments/
+
+# Scripts de diagnostic propres au foyer (identifiants, adresses)
+scripts/_*
+tmp-capture-tool/
