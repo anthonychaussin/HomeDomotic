@@ -21,7 +21,7 @@ Application native Kotlin dans `app/`, à ouvrir depuis ce dossier dans Android 
 
 ## Contraintes
 
-- Le client privilégie l'API HTTPS locale du Pi après découverte mDNS et association par code et empreinte de certificat. Hors du LAN, il accède à Supabase avec Auth et les politiques RLS de `supabase/schema.sql`. Ne jamais embarquer `SUPABASE_SECRET_KEY`, `LOCAL_API_KEY` ou une clé `service_role`.
+- Le client privilégie l'API HTTPS locale du Pi après découverte mDNS et association par code et empreinte de certificat. Hors du LAN, `LocalApi` passe par le relais (`RelayAccess.kt`, certificat client ; voir `deploy/relay/README.md`) et `source` reste « Pi local ». Supabase est une option : sans `SUPABASE_URL` dans `mobile-config.properties`, `SupabaseApi.configured` est faux et l'app ne s'y connecte jamais. S'il est configuré, il sert de secours avec Auth et les politiques RLS de `supabase/schema.sql`. Ne jamais embarquer `SUPABASE_SECRET_KEY`, `LOCAL_API_KEY` ou une clé `service_role`.
 - Les contrôles viennent des capacités Zigbee en écriture (`canWrite` / `CanWrite`). Si le tableau est vide, un repli d'état (brightness, color_temp, color, position, etc.) estime le profil ; le bandeau « contrôles estimés » s'affiche alors.
 - Commande `color` : uniquement `{"hex":"#RRGGBB"}`. Luminosité UI en % mappée vers 0–254. Le renommage et la suppression d’appareil exigent le Pi local (`DELETE /api/devices/{id}` : oubli Zigbee + retrait local/Supabase via le relais).
 - Les demandes manuelles distantes restent en attente sans expiration ; annulation uniquement avant la prise en charge.

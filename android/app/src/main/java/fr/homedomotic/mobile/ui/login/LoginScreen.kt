@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.sp
 import fr.homedomotic.mobile.MobileController
+import fr.homedomotic.mobile.SupabaseApi
 import fr.homedomotic.mobile.ui.Heading
 import fr.homedomotic.mobile.ui.Tile
 import fr.homedomotic.mobile.ui.theme.Soft
@@ -25,8 +26,8 @@ fun LoginScreen(controller: MobileController) {
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var fingerprint by remember { mutableStateOf("") }
-    Heading("Votre maison, à portée de main", "Connectez-vous à distance ou associez le Pi sur votre Wi-Fi.")
-    Tile {
+    Heading("Votre maison, à portée de main", if (SupabaseApi.configured) "Connectez-vous à distance ou associez le Pi sur votre Wi-Fi." else "Associez le Pi sur votre Wi-Fi.")
+    if (SupabaseApi.configured) Tile {
         Text("Connexion Supabase", fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
         OutlinedTextField(email, { email = it }, label = { Text("Adresse e-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(

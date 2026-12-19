@@ -12,6 +12,12 @@ public sealed class RemoteCommandWorker(IHttpClientFactory factory, IConfigurati
     private readonly Dictionary<string, DateTimeOffset> syncedFacts = [];
     private bool presetsSynced;
     private bool manualRunsAvailable = true;
+    // Copie locale de config_items distant : seules les lignes modifiées sont relues, une relecture complète
+    // toutes les 30 min rattrape les horloges décalées et les suppressions physiques.
+    private Dictionary<Guid, CloudConfig>? remoteConfigs;
+    private DateTimeOffset configWatermark = DateTimeOffset.MinValue;
+    private DateTimeOffset nextFullConfig = DateTimeOffset.MinValue;
+    private DateTimeOffset nextStaleRuns = DateTimeOffset.MinValue;
     protected override async Task ExecuteAsync(CancellationToken token)
     {
         var url = config["SUPABASE_URL"]?.TrimEnd('/'); var secret = config["SUPABASE_SECRET_KEY"]; var home = config["SUPABASE_HOME_ID"];
@@ -32,7 +38,7 @@ public sealed class RemoteCommandWorker(IHttpClientFactory factory, IConfigurati
                 if (DateTimeOffset.UtcNow >= nextDevices)
                     await TryStepAsync(async () => { await SyncDevicesAsync(http, homeId, token); nextDevices = DateTimeOffset.UtcNow.AddSeconds(15); }, "Appareils", token);
                 if (DateTimeOffset.UtcNow >= nextConfig)
-                    await TryStepAsync(async () => { await SyncConfigAsync(http, homeId, token); nextConfig = DateTimeOffset.UtcNow.AddSeconds(12); }, "Configuration", token);
+                    await TryStepAsync(async () => { await SyncConfigAsync(http, homeId, token); nextConfig = DateTimeOffset.UtcNow.AddSeconds(15); }, "Configuration", token);
                 if (manualRunsAvailable)
                 {
                     try { await ProcessManualRunsAsync(http, homeId, token); }
@@ -51,7 +57,7 @@ public sealed class RemoteCommandWorker(IHttpClientFactory factory, IConfigurati
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch (Exception ex) { log.LogWarning(ex, "Synchronisation Supabase en échec"); }
-            await Task.Delay(TimeSpan.FromSeconds(3), token);
+            await Task.Delay(TimeSpan.FromSeconds(4), token);
         }
     }
     private async Task TryStepAsync(Func<Task> step, string name, CancellationToken token)
@@ -89,7 +95,15 @@ public sealed class RemoteCommandWorker(IHttpClientFactory factory, IConfigurati
     }
     private async Task SyncConfigAsync(HttpClient http, Guid home, CancellationToken token)
     {
-        var remote = await http.GetFromJsonAsync<List<CloudConfig>>($"config_items?home_id=eq.{home}&select=id,kind,data,edited_at,deleted,origin", token) ?? [];
+        var now = DateTimeOffset.UtcNow;
+        var full = remoteConfigs is null || now >= nextFullConfig;
+        var query = $"config_items?home_id=eq.{home}&select=id,kind,data,edited_at,deleted,origin";
+        if (!full) query += "&edited_at=gt." + Uri.EscapeDataString(configWatermark.AddMinutes(-10).ToString("O"));
+        var remote = await http.GetFromJsonAsync<List<CloudConfig>>(query, token) ?? [];
+        if (full || remoteConfigs is null) { remoteConfigs = remote.ToDictionary(x => x.Id); nextFullConfig = now.AddMinutes(30); }
+        else foreach (var c in remote) remoteConfigs[c.Id] = c;
+        foreach (var c in remote) if (c.EditedAt > configWatermark) configWatermark = c.EditedAt;
+        if (configWatermark > now) configWatermark = now;
         var local = (await configs.ListAsync(includeDeleted: true)).ToDictionary(x => x.Id);
         foreach (var c in remote)
         {
@@ -109,7 +123,7 @@ public sealed class RemoteCommandWorker(IHttpClientFactory factory, IConfigurati
                 }
             }
         }
-        var remoteMap = remote.ToDictionary(x => x.Id);
+        var remoteMap = remoteConfigs;
         foreach (var c in await configs.ListAsync(includeDeleted: true))
         {
             if (remoteMap.TryGetValue(c.Id, out var existing) &&
@@ -119,6 +133,7 @@ public sealed class RemoteCommandWorker(IHttpClientFactory factory, IConfigurati
             using var req = new HttpRequestMessage(HttpMethod.Post, "config_items?on_conflict=home_id,id") { Content = JsonContent.Create(payload) };
             req.Headers.Add("Prefer", "resolution=merge-duplicates,return=minimal");
             using var resp = await http.SendAsync(req, token); resp.EnsureSuccessStatusCode();
+            remoteMap[c.Id] = new CloudConfig { Id = c.Id, Kind = c.Kind, Data = c.Data, EditedAt = c.EditedAt, Deleted = c.Deleted, Origin = c.Origin };
         }
     }
     private async Task ProcessSimulationsAsync(HttpClient http, Guid home, CancellationToken token)
@@ -138,12 +153,16 @@ public sealed class RemoteCommandWorker(IHttpClientFactory factory, IConfigurati
     }
     private async Task ProcessManualRunsAsync(HttpClient http, Guid home, CancellationToken token)
     {
-        var cutoff = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddSeconds(-60).ToString("O"));
-        var stale = await http.GetFromJsonAsync<List<CloudManualRun>>(
-            $"scenario_run_requests?home_id=eq.{home}&status=eq.processing&claimed_at=lt.{cutoff}&select=id", token) ?? [];
-        foreach (var request in stale)
-            await PatchAsync(http, $"scenario_run_requests?id=eq.{request.Id}&home_id=eq.{home}&status=eq.processing&claimed_at=lt.{cutoff}",
-                new { status = "uncertain", error = "Le Pi a été interrompu après la prise en charge. Vérifiez l'état des appareils avant de relancer.", completed_at = DateTimeOffset.UtcNow }, token);
+        if (DateTimeOffset.UtcNow >= nextStaleRuns)
+        {
+            var cutoff = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddSeconds(-60).ToString("O"));
+            var stale = await http.GetFromJsonAsync<List<CloudManualRun>>(
+                $"scenario_run_requests?home_id=eq.{home}&status=eq.processing&claimed_at=lt.{cutoff}&select=id", token) ?? [];
+            foreach (var request in stale)
+                await PatchAsync(http, $"scenario_run_requests?id=eq.{request.Id}&home_id=eq.{home}&status=eq.processing&claimed_at=lt.{cutoff}",
+                    new { status = "uncertain", error = "Le Pi a été interrompu après la prise en charge. Vérifiez l'état des appareils avant de relancer.", completed_at = DateTimeOffset.UtcNow }, token);
+            nextStaleRuns = DateTimeOffset.UtcNow.AddSeconds(60);
+        }
         if (!publisher.IsConnected) return;
         var pending = await http.GetFromJsonAsync<List<CloudManualRun>>(
             $"scenario_run_requests?home_id=eq.{home}&status=eq.pending&order=created_at.asc&limit=10&select=id,scenario_id,created_at,expected_edited_at", token) ?? [];
@@ -242,13 +261,11 @@ public sealed class RemoteCommandWorker(IHttpClientFactory factory, IConfigurati
     {
         var cutoff = Uri.EscapeDataString((DateTimeOffset.UtcNow - RemoteCommandPolicy.Lease).ToString("O"));
         var select = "select=id,created_at,device_id,property,value,status,attempt_count,claim_token,claimed_at";
-        var pending = await http.GetFromJsonAsync<List<CloudCommand>>(
-            $"commands?home_id=eq.{home}&status=eq.pending&order=created_at.asc&limit=20&{select}", token) ?? [];
-        var expired = await http.GetFromJsonAsync<List<CloudCommand>>(
-            $"commands?home_id=eq.{home}&status=eq.processing&claimed_at=lt.{cutoff}&order=claimed_at.asc&limit=20&{select}", token) ?? [];
-        var legacy = await http.GetFromJsonAsync<List<CloudCommand>>(
-            $"commands?home_id=eq.{home}&status=eq.processing&claimed_at=is.null&limit=20&{select}", token) ?? [];
-        foreach (var cmd in pending.Concat(expired).Concat(legacy).OrderBy(c => c.CreatedAt))
+        // Une seule requête par tour (en attente, revendication expirée, ancienne revendication sans date).
+        var due = await http.GetFromJsonAsync<List<CloudCommand>>(
+            $"commands?home_id=eq.{home}&or=(status.eq.pending,and(status.eq.processing,claimed_at.lt.%22{cutoff}%22),and(status.eq.processing,claimed_at.is.null))" +
+            $"&order=created_at.asc&limit=50&{select}", token) ?? [];
+        foreach (var cmd in due)
         {
             var decision = RemoteCommandPolicy.Decide(cmd.Status, cmd.AttemptCount, cmd.ClaimedAt, DateTimeOffset.UtcNow);
             if (decision is ClaimDecision.Ignore or ClaimDecision.Wait) continue;

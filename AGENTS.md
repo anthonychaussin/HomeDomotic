@@ -15,13 +15,14 @@
 
 1. **Prérequis machine** : Docker + Compose ; accès SSH au Pi ou shell local ; `curl` ; réseau.  
 2. **Demander à l’humain** (ne pas inventer) :  
-   - Personal Access Token Supabase + org id (ou projet déjà créé → `SUPABASE_PROJECT_REF`)  
+   - Accès à distance souhaité ? Aucun, VPS (`deploy/relay/README.md`) ou Supabase (optionnel)  
+   - Si Supabase : Personal Access Token + org id (ou projet déjà créé → `SUPABASE_PROJECT_REF`)  
    - Chemin USB coordinateur : sortie réelle de `ls -l /dev/serial/by-id/`  
    - Acceptation du port web proposé si 8080 est pris  
    - UUID utilisateur Auth après inscription (pour le foyer)  
 3. Cloner le dépôt public `anthonychaussin/HomeDomotic`.  
 4. `chmod +x scripts/*.sh`  
-5. `./scripts/setup-supabase.sh` puis Auth Dashboard (URLs) puis `./scripts/setup-supabase-home.sh`  
+5. Si Supabase est choisi : `./scripts/setup-supabase.sh` puis Auth Dashboard (URLs) puis `./scripts/setup-supabase-home.sh`  
 6. `export ZIGBEE_DEVICE=...` puis `./scripts/install-reader.sh`  
 7. `docker compose -f compose.prod.yaml up -d --build`  
 8. Vérifier `http://<ip>:<WEB_PORT>` + `LOCAL_API_KEY` + `/api/status` (`mqttConnected`, `cloudEnabled`)  
@@ -45,19 +46,19 @@ Détails commandes / dépannage : **README.md**.
 | Étape | Critère |
 | --- | --- |
 | Docker | `docker compose version` OK |
-| Supabase setup | `.env` a URL+SECRET ; `mobile-config.properties` a publishable seulement ; `chmod 600` |
-| Home | `SUPABASE_HOME_ID` UUID dans `.env` |
+| Supabase setup (si choisi) | `.env` a URL+SECRET ; `mobile-config.properties` a publishable seulement ; `chmod 600` |
+| Home (si Supabase) | `SUPABASE_HOME_ID` UUID dans `.env` |
 | Zigbee | `verify-zigbee-adapter.sh` exit 0 |
 | Ports | `WEB_PORT`/`HTTPS_PORT` écrits ; URL affichée |
 | Compose | `ps` healthy ; pas de publish 1883/5432/8081 |
 | Web | HTTP 200 + API avec `X-Local-Key` ; sans clé ≠ 200 |
-| Cloud flag | `/api/status` → `cloudEnabled: true` |
+| Cloud flag | `/api/status` → `cloudEnabled: true` si Supabase est configuré, sinon `false` |
 
 ## Critères de réussite
 
 - Stack up, web accessible sur le `WEB_PORT` retenu  
 - MQTT connecté, inventaire Zigbee visible après découverte (sans commande set)  
-- Relais Supabase actif (`cloudEnabled`)  
+- Relais Supabase actif (`cloudEnabled`) seulement s'il a été choisi  
 - Aucun secret privilégié hors `.env` serveur  
 
 ## Travail code (hors install)

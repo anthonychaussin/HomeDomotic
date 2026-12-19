@@ -13,7 +13,7 @@ import java.util.UUID
 /**
  * Actions rapides hors UI (widget, tuile Réglages rapides, raccourcis d'app).
  * Format d'action : `lights-off`, `open-mode`, `mode:<home|away|vacation>`, `run:<scenarioId>`.
- * Aucun secret n'est exposé : on réutilise l'appairage local ou la session Supabase existante.
+ * Aucun secret n'est exposé : on réutilise l'appairage local ou la session Supabase si elle est configurée.
  */
 object QuickActions {
     const val EXTRA_ACTION = "fr.homedomotic.mobile.extra.ACTION"

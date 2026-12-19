@@ -19,6 +19,8 @@ data class PresetDocument(val id: String,val title: String,val description: Stri
 /** La clé publique identifie l'app ; l'accès aux lignes est limité par Auth + RLS. */
 class SupabaseApi(context: Context) : MobileApi {
     companion object {
+        /** Relais Supabase optionnel : sans adresse dans mobile-config.properties, l'app ne s'y connecte jamais. */
+        val configured = BuildConfig.SUPABASE_URL.startsWith("https://") && !BuildConfig.SUPABASE_URL.contains("YOUR_PROJECT")
         const val AUTH_REDIRECT = "fr.homedomotic.mobile://auth"
         @Volatile private var shared: SupabaseApi? = null
         /** Instance unique du process : app, widget et tuile partagent la même session (jetons tournants). */
@@ -30,12 +32,13 @@ class SupabaseApi(context: Context) : MobileApi {
     private var accessToken: String? = null
     private var refreshToken: String? = null
     private val sessionStore = SessionStore(context)
-    init { refreshToken = sessionStore.load() }
+    init { if (configured) refreshToken = sessionStore.load() else sessionStore.clear() }
     fun hasSession(): Boolean = accessToken != null
     fun canRestoreSession(): Boolean = refreshToken != null
     fun signOut() { accessToken = null; refreshToken = null; sessionStore.clear() }
 
     fun restoreSession(): Boolean {
+        if (!configured) return false
         if (accessToken != null) return true
         // Une autre instance (outils avancés) a pu faire tourner le jeton : relire le stockage.
         refreshToken = sessionStore.load() ?: refreshToken
@@ -63,6 +66,7 @@ class SupabaseApi(context: Context) : MobileApi {
     }
 
     fun acceptEmailSession(access: String, refresh: String) {
+        require(configured) { "Relais Supabase non configuré." }
         require(access.isNotBlank() && refresh.isNotBlank()) { "Lien de connexion incomplet." }
         saveSession(JSONObject().put("access_token", access).put("refresh_token", refresh))
     }

@@ -180,7 +180,7 @@ class MobileController(context: Context) {
     private fun backend(): Pair<MobileApi, Home> {
         if (local.reachable()) return local to local.home()
         if (remote.hasSession() || remote.restoreSession()) return remote to remote.firstHome()
-        error("Connectez-vous à Supabase ou associez le Pi sur le Wi-Fi du foyer.")
+        error(if (local.isPaired()) "Pi injoignable, sur le Wi-Fi du foyer comme à distance." else "Associez le Pi sur le Wi-Fi du foyer.")
     }
 
     fun refresh() = task("Actualisation…") { refreshNow() }

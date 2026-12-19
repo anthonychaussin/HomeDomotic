@@ -2,6 +2,9 @@ using System.Text.Json;
 using HomeDomotic.Server;
 using ModelContextProtocol.AspNetCore;
 var builder = WebApplication.CreateBuilder(args);
+// Accès à distance optionnel : {"RELAY_URL":"https://…"} dans relay.json, à côté du certificat local.
+builder.Configuration.AddJsonFile(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(
+    builder.Configuration["LOCAL_CERT_PATH"] ?? ".local/https/local.pfx"))!, "relay.json"), optional: true, reloadOnChange: false);
 var localHttpsPort = int.TryParse(builder.Configuration["LOCAL_HTTPS_PORT"], out var configuredPort) ? configuredPort : 0;
 var localCertificate = localHttpsPort > 0
     ? LocalTlsCertificate.LoadOrCreate(builder.Configuration["LOCAL_CERT_PATH"] ?? ".local/https/local.pfx") : null;
@@ -16,6 +19,7 @@ if (localCertificate is not null)
 builder.Services.AddSingleton<Store>();
 builder.Services.AddSingleton<LinkyStatistics>();
 builder.Services.AddSingleton<LocalAccessStore>();
+builder.Services.AddSingleton<RelayAuthority>();
 builder.Services.AddSingleton<IDeviceStore>(sp => sp.GetRequiredService<Store>());
 builder.Services.AddSingleton<ConfigStore>();
 builder.Services.AddSingleton<IConfigStore>(sp => sp.GetRequiredService<ConfigStore>());
@@ -43,7 +47,9 @@ builder.Services.AddHostedService<RemoteCommandWorker>();
 builder.Services.AddHostedService<HistoryMaintenanceWorker>();
 builder.Services.AddHostedService<LightingLearningHostedService>();
 builder.Services.AddHostedService<DeviceScheduleWorker>();
-builder.Services.AddHttpClient();
+// Réponses compressées : l'egress Supabase est facturé au volume transféré.
+builder.Services.AddHttpClient(Microsoft.Extensions.Options.Options.DefaultName)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All });
 builder.Services.AddMcpServer()
     .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
     .WithTools<HomeDomoticMcpTools>();
@@ -73,7 +79,8 @@ app.Use(async (ctx, next) =>
         var mobilePath = ctx.Request.Path.StartsWithSegments("/api/mobile");
         var claim = ctx.Request.Path == "/api/mobile/pair/claim";
         var administrativePath = ctx.Request.Path.StartsWithSegments("/api/mobile/pair/open") ||
-            ctx.Request.Path.StartsWithSegments("/api/mobile/clients");
+            ctx.Request.Path.StartsWithSegments("/api/mobile/clients") ||
+            ctx.Request.Path.StartsWithSegments("/api/mobile/relay/ca");
         if (mobilePath && !ctx.Request.IsHttps && !administrativePath)
         { ctx.Response.StatusCode = 403; return; }
         if (!admin && !(claim && ctx.Request.IsHttps) && !administrativePath &&
@@ -95,6 +102,13 @@ app.MapPost("/api/mobile/pair/claim", async (LocalPairClaim request, HttpContext
     var token = await access.ClaimAsync(request.Code, context.Connection.RemoteIpAddress);
     return token is null ? Results.Unauthorized() : Results.Ok(new { token });
 });
+app.MapPost("/api/mobile/relay/enroll", (RelayEnrollment request, RelayAuthority relay) =>
+{
+    if (relay.Url is null) return Results.NotFound();
+    try { return Results.Ok(new { url = relay.Url, certificate = relay.Issue(request.PublicKey ?? []) }); }
+    catch (ArgumentException error) { return Results.BadRequest(error.Message); }
+});
+app.MapGet("/api/mobile/relay/ca", (RelayAuthority relay) => Results.Text(relay.AuthorityPem(), "application/x-pem-file"));
 app.MapGet("/api/mobile/clients", async (LocalAccessStore access) => Results.Ok(await access.ClientsAsync()));
 app.MapDelete("/api/mobile/clients/{id:guid}", async (Guid id, LocalAccessStore access) =>
 { await access.RevokeAsync(id); return Results.NoContent(); });

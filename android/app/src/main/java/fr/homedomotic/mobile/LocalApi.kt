@@ -3,8 +3,6 @@ package fr.homedomotic.mobile
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.nsd.NsdManager
-import android.net.nsd.NsdServiceInfo
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -16,8 +14,6 @@ import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -29,7 +25,13 @@ import javax.net.ssl.X509TrustManager
 
 class LocalApi(private val context: Context) : MobileApi {
     private val prefs = context.getSharedPreferences("local-pairing", Context.MODE_PRIVATE)
+    private val relay = RelayAccess(prefs)
     private var endpoint: String? = null
+    private var endpointNetwork: android.net.Network? = null
+    // Wi-Fi sur lequel le Pi n'a pas répondu : le relais est utilisé pendant LAN_RETRY_MS avant un nouvel essai.
+    private var lanMissOn: android.net.Network? = null
+    private var lanMissAt = 0L
+    private var relayEnrollTried = false
     private var fingerprint: String? = prefs.getString("fingerprint", null)
     private var token: String? = loadToken()
     private val commands = ArrayDeque<String>()
@@ -44,40 +46,39 @@ class LocalApi(private val context: Context) : MobileApi {
     }
     fun isWifi(): Boolean = wifiNetwork() != null
 
-    fun discover(): String {
-        require(isWifi()) { "Connexion Wi-Fi requise pour joindre le Pi." }
-        endpoint?.let { return it }
-        val manager = context.getSystemService(Context.NSD_SERVICE) as NsdManager
-        val found = CountDownLatch(1)
-        var result: String? = null
-        val discovery = object : NsdManager.DiscoveryListener {
-            override fun onDiscoveryStarted(type: String) {}
-            override fun onDiscoveryStopped(type: String) {}
-            override fun onStartDiscoveryFailed(type: String, code: Int) { found.countDown() }
-            override fun onStopDiscoveryFailed(type: String, code: Int) {}
-            override fun onServiceLost(service: NsdServiceInfo) {}
-            override fun onServiceFound(service: NsdServiceInfo) {
-                if (!service.serviceType.startsWith("_homedomotic._tcp")) return
-                manager.resolveService(service, object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(info: NsdServiceInfo, code: Int) {}
-                    override fun onServiceResolved(info: NsdServiceInfo) {
-                        val host = info.host.hostAddress ?: return
-                        val address = if (host.contains(':')) "[${host.replace("%", "%25")}]" else host
-                        result = "https://$address:${info.port}"
-                        found.countDown()
-                    }
-                })
-            }
+    /** Réseau local d'abord ; relais si le téléphone est hors du Wi-Fi du foyer et que l'accès à distance est prêt. */
+    private fun useRelay(): Boolean {
+        if (!relay.isReady()) return false
+        val wifi = wifiNetwork() ?: return true
+        if (wifi == lanMissOn && android.os.SystemClock.elapsedRealtime() - lanMissAt < LAN_RETRY_MS) return true
+        return runCatching { discover() }.isFailure.also { if (it) markLanMiss(wifi) }
+    }
+    private fun markLanMiss(wifi: android.net.Network?) {
+        lanMissOn = wifi
+        lanMissAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /** Demande au Pi, sur le réseau local, le certificat d'accès à distance. Sans effet si le Pi n'a pas de relais. */
+    private fun enrollRelay() {
+        if (relay.isReady() || relayEnrollTried) return
+        relayEnrollTried = true
+        runCatching {
+            relay.save(JSONObject(call("POST", "/api/mobile/relay/enroll", JSONObject().put("publicKey", relay.newPublicKey()))))
         }
-        manager.discoverServices("_homedomotic._tcp.", NsdManager.PROTOCOL_DNS_SD, discovery)
-        try { found.await(6, TimeUnit.SECONDS) } finally { runCatching { manager.stopServiceDiscovery(discovery) } }
-        return result?.also { endpoint = it } ?: error("Pi HomeDomotic introuvable sur ce Wi-Fi.")
+    }
+
+    fun discover(): String {
+        val wifi = requireNotNull(wifiNetwork()) { "Connexion Wi-Fi requise pour joindre le Pi." }
+        if (endpointNetwork != wifi) { endpoint = null; endpointNetwork = wifi }
+        endpoint?.let { return it }
+        return PiDiscovery.find(wifi)?.also { endpoint = it } ?: error("Pi HomeDomotic introuvable sur ce Wi-Fi.")
     }
 
     fun pair(code: String, displayedFingerprint: String): Home {
         require(Regex("[0-9]{8}").matches(code)) { "Code à 8 chiffres requis." }
         val expected = displayedFingerprint.replace(":", "").uppercase()
         require(Regex("[0-9A-F]{64}").matches(expected)) { "Empreinte SHA-256 invalide." }
+        relay.clear(); relayEnrollTried = false
         discover()
         fingerprint = expected
         try {
@@ -94,7 +95,14 @@ class LocalApi(private val context: Context) : MobileApi {
         return Home(json.getString("id"), json.getString("name"))
     }
 
-    fun reachable(): Boolean = runCatching { isPaired() && isWifi() && home().id.isNotBlank() }.getOrDefault(false)
+    /** Pi joignable, directement sur le Wi-Fi du foyer ou par le relais. */
+    fun reachable(): Boolean {
+        if (!isPaired() || (!isWifi() && !relay.isReady())) return false
+        // Second essai : un échec sur le Wi-Fi fait passer l'appel suivant par le relais.
+        val found = runCatching { home() }.recoverCatching { if (relay.isReady()) home() else throw it }.isSuccess
+        if (found) enrollRelay()
+        return found
+    }
 
     override fun devices(homeId: String): List<Device> = JSONArray(call("GET", "/api/devices")).let { rows ->
         (0 until rows.length()).map { i -> rows.getJSONObject(i).let {
@@ -212,14 +220,19 @@ class LocalApi(private val context: Context) : MobileApi {
     override fun simulationResult(id: String): JSONObject? = simulation
 
     private fun call(method: String, path: String, body: JSONObject? = null, authenticated: Boolean = true): String {
-        val base = discover()
-        val network = wifiNetwork() ?: error("Wi-Fi indisponible.")
-        val connection = network.openConnection(URL(base + path)) as HttpsURLConnection
+        val viaRelay = authenticated && useRelay() // L'association initiale reste réservée au réseau local.
+        val connection = if (viaRelay) relay.open(path) else {
+            val base = discover()
+            val network = wifiNetwork() ?: error("Wi-Fi indisponible.")
+            (network.openConnection(URL(base + path)) as HttpsURLConnection).apply {
+                sslSocketFactory = pinnedTls()
+                hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } // The certificate is pinned below.
+            }
+        }
         try {
-            connection.sslSocketFactory = pinnedTls()
-            connection.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } // The certificate is pinned below.
             connection.requestMethod = method
-            connection.connectTimeout = 3000; connection.readTimeout = 5000
+            connection.connectTimeout = if (viaRelay) 8000 else 3000
+            connection.readTimeout = if (viaRelay) 15000 else 5000
             connection.setRequestProperty("Accept", "application/json")
             if (authenticated) connection.setRequestProperty("X-Local-Token", token ?: error("Association locale requise."))
             if (body != null) {
@@ -235,7 +248,10 @@ class LocalApi(private val context: Context) : MobileApi {
                 error("Erreur du Pi : HTTP $status — $detail")
             }
             return content
-        } catch (error: Exception) { endpoint = null; throw error }
+        } catch (error: Exception) {
+            if (!viaRelay) { endpoint = null; if (error is java.io.IOException) markLanMiss(wifiNetwork()) }
+            throw error
+        }
         finally { connection.disconnect() }
     }
 
@@ -252,6 +268,8 @@ class LocalApi(private val context: Context) : MobileApi {
         }
         return SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trust), null) }.socketFactory
     }
+
+    private companion object { const val LAN_RETRY_MS = 60_000L }
 
     private fun secretKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

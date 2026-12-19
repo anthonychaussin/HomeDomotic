@@ -299,7 +299,7 @@ private fun HomeApp(
                             tab == 0 -> HomeScreen(
                                 state = state,
                                 controller = controller,
-                                needsAuth = state.source == "Hors ligne" && !controller.hasRemoteSession(),
+                                needsAuth = state.source == "Hors ligne" && !controller.hasRemoteSession() && !controller.isLocallyPaired(),
                                 onReconnect = { tab = 3; stack.clear() },
                                 onMode = { showMode = true },
                                 onRoom = { push(Screen.Room(it)) },

@@ -82,7 +82,12 @@ chmod +x scripts/*.sh
 
 ---
 
-## 4. Supabase (obligatoire)
+## 4. Accès à distance (optionnel)
+
+Sans cette étape, l'interface web et l'app Android fonctionnent sur le Wi-Fi du foyer. Pour y accéder de l'extérieur, au choix :
+
+- **votre propre VPS**, sans quota ni copie des données : [`deploy/relay/README.md`](deploy/relay/README.md) ;
+- **Supabase**, décrit ci-dessous.
 
 1. Créez un compte supabase.com et un **Personal Access Token** :  
    https://supabase.com/dashboard/account/tokens  

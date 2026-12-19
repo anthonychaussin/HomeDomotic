@@ -5,7 +5,7 @@
 # Images publiques : ghcr.io/anthonychaussin/homedomotic-{server,web} (tag versionné).
 # Build local possible via --build tant que le tag n'est pas encore publié.
 #
-# Prérequis : .env (voir .env.example), setup Supabase, ZIGBEE_DEVICE = /dev/serial/by-id/...
+# Prérequis : .env (voir .env.example), ZIGBEE_DEVICE = /dev/serial/by-id/...
 # Démarrage : ./scripts/install-reader.sh puis docker compose -f compose.prod.yaml up -d
 # Dépôt source : https://github.com/anthonychaussin/HomeDomotic
 
@@ -63,10 +63,10 @@ services:
       MQTT_HOST: mqtt
       MQTT_PORT: "1883"
       TZ: ${TZ:-Europe/Paris}
-      # Obligatoire — relais distant / Auth Android (écrit par scripts/setup-supabase.sh)
-      SUPABASE_URL: ${SUPABASE_URL:?Définir SUPABASE_URL (setup-supabase.sh)}
-      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?Définir SUPABASE_SECRET_KEY (setup-supabase.sh)}
-      SUPABASE_HOME_ID: ${SUPABASE_HOME_ID:?Définir SUPABASE_HOME_ID (setup-supabase-home.sh)}
+      # Optionnel — relais distant Supabase (scripts/setup-supabase.sh). Vide = relais désactivé.
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+      SUPABASE_HOME_ID: ${SUPABASE_HOME_ID:-}
     volumes:
       - server_data:/app/data
     ports:

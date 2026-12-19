@@ -111,7 +111,7 @@ class AdvancedActivity : Activity() {
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(22), dp(16), dp(32));setBackgroundColor(homeBackground) }
         setContentView(ScrollView(this).apply { addView(root);setBackgroundColor(homeBackground);isFillViewport=true })
         text(root, "⌂  HomeDomotic", 26f)
-        status = text(root, "Connexion au Pi ou à Supabase", 16f)
+        status = text(root, "Connexion au Pi", 16f)
 
         loginPanel = panel(root).apply {background=null;setPadding(0,0,0,0)}
         val localPanel=panel(loginPanel)
@@ -127,7 +127,7 @@ class AdvancedActivity : Activity() {
                 refresh()
             }
         }
-        val remotePanel=panel(loginPanel)
+        val remotePanel=panel(loginPanel).apply { if (!SupabaseApi.configured) visibility = View.GONE }
         text(remotePanel,"À distance avec Supabase",20f)
         val email = input(remotePanel, "Adresse e-mail")
         val password = input(remotePanel, "Mot de passe").apply {
@@ -376,7 +376,7 @@ class AdvancedActivity : Activity() {
             if (active !== api || home == null) { home = api.firstHome(); cache.saveHome(requireNotNull(home)) }
             active = api
         }
-        else { online = false; runOnUiThread { loginPanel.visibility = View.VISIBLE }; error("Pi introuvable et connexion Supabase requise.") }
+        else { online = false; runOnUiThread { loginPanel.visibility = View.VISIBLE }; error("Pi introuvable.") }
         online = true
     }
 
@@ -592,7 +592,7 @@ class AdvancedActivity : Activity() {
     }
 
     private fun simulateScenario() {
-        if(!online){status.text="Simulation disponible lorsque Supabase et le Pi sont connectés.";return}
+        if(!online){status.text="Simulation disponible lorsque le Pi est joignable.";return}
         runTask("Simulation en attente du Pi…"){
             selectBackend()
             val scenario=JSONObject(configEditor.text.toString())

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Amorce une installation lecteur sur Raspberry Pi (ou VM de test).
 # N'envoie aucune commande Zigbee et n'ouvre pas permit_join.
-# Supabase est OBLIGATOIRE (voir scripts/setup-supabase.sh).
+# Supabase est optionnel (voir scripts/setup-supabase.sh).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -79,27 +79,17 @@ fi
 echo "OK: seuls WEB_PORT et HTTPS_PORT sont destinés au LAN."
 
 echo ""
-echo "== Supabase (obligatoire) =="
-need_supabase=0
+echo "== Supabase (optionnel) =="
+supabase_set=0
 for key in SUPABASE_URL SUPABASE_SECRET_KEY SUPABASE_HOME_ID; do
-  if [[ -z "$(env_get_key .env "${key}")" ]]; then
-    need_supabase=1
-    echo "Manquant : ${key}"
-  fi
+  [[ -z "$(env_get_key .env "${key}")" ]] || supabase_set=$((supabase_set + 1))
 done
-if [[ "${need_supabase}" -eq 1 ]]; then
-  echo ""
-  echo "Configurez d'abord votre projet Supabase NEUF :"
-  echo "  export SUPABASE_ACCESS_TOKEN=sbp_..."
-  echo "  export SUPABASE_ORG_ID=..."
-  echo "  ./scripts/setup-supabase.sh"
-  echo "  # puis après création utilisateur Auth :"
-  echo "  export OWNER_USER_ID=<uuid>"
-  echo "  ./scripts/setup-supabase-home.sh"
-  echo "Puis relancez ./scripts/install-reader.sh"
-  exit 1
+if [[ "${supabase_set}" -eq 3 ]]; then
+  echo "OK: relais Supabase configuré."
+else
+  echo "Relais Supabase non configuré : la maison fonctionne en local."
+  echo "Accès à distance : deploy/relay/README.md (VPS) ou scripts/setup-supabase.sh (Supabase)."
 fi
-echo "OK: SUPABASE_URL / SECRET_KEY / HOME_ID présents dans .env"
 
 set -a
 # shellcheck disable=SC1091
