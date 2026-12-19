@@ -86,6 +86,8 @@ export type LinkyPoint = {
   maximum: number;
   average: number;
   samples: number;
+  /** Jour regroupé (plus de 30 jours) : un seul point par jour, à minuit. */
+  daily?: boolean;
 };
 
 export function parseState(device: Device): Record<string, unknown> {

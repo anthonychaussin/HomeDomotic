@@ -35,6 +35,50 @@ public sealed class LocalStoreTests
     }
 
     [Fact]
+    public async Task OldLinkyReportsBecomeOneConsumptionPerDay()
+    {
+        var connection = Environment.GetEnvironmentVariable("HOMEDOMOTIC_TEST_DB");
+        if (string.IsNullOrWhiteSpace(connection)) return;
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["ConnectionStrings:Local"] = connection }).Build();
+        var store = new Store(settings); await store.InitializeAsync();
+        var id = "meter-" + Guid.NewGuid().ToString("N");
+        await store.UpsertDeviceAsync(id, id);
+
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        var today = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).Date;
+        DateTimeOffset Local(int daysAgo, int hour, int minute = 0)
+        {
+            var t = today.AddDays(-daysAgo).AddHours(hour).AddMinutes(minute);
+            return new DateTimeOffset(t, zone.GetUtcOffset(t)).ToUniversalTime();
+        }
+        await using (var db = new NpgsqlConnection(connection))
+        {
+            await db.OpenAsync();
+            async Task Report(DateTimeOffset at, double tier1)
+            {
+                await using var cmd = new NpgsqlCommand("insert into linky_reports(device_id,recorded_at,payload) values(@id,@at,jsonb_build_object('current_tier1_summ_delivered',@v,'rms_current',3))", db);
+                cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("at", at); cmd.Parameters.AddWithValue("v", tier1);
+                await cmd.ExecuteNonQueryAsync();
+            }
+            await Report(Local(40, 0, 5), 100); await Report(Local(40, 12), 104); await Report(Local(40, 23, 55), 110);
+            await Report(Local(39, 0, 5), 110); await Report(Local(39, 20), 113);
+            await Report(Local(2, 8, 5), 200); await Report(Local(2, 8, 50), 201);
+        }
+
+        await store.PruneHistoryAsync();
+        await store.PruneHistoryAsync(); // Un second passage ne change rien.
+
+        var points = await new LinkyStatistics(settings).ReadAsync(id, Local(60, 0), default);
+        var daily = points.Where(p => p.Daily).ToList();
+        Assert.Equal([Local(40, 0), Local(39, 0)], daily.Select(p => p.Hour));
+        Assert.Equal([10d, 3d], daily.Select(p => p.Last - p.First));
+        Assert.All(daily, p => Assert.Equal("current_tier1_summ_delivered", p.Property));
+        var recent = Assert.Single(points, p => !p.Daily && p.Property == "current_tier1_summ_delivered");
+        Assert.Equal(1, recent.Last - recent.First);
+    }
+
+    [Fact]
     public async Task StateChangesWriteEventsAndHourlySummaryOnce()
     {
         var connection = Environment.GetEnvironmentVariable("HOMEDOMOTIC_TEST_DB");

@@ -26,17 +26,19 @@ export type Mix = Record<number, number>;
 export const fmt = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 export const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 
+// Créer un formateur coûte cher : un seul, partagé par tous les appels.
+const ZONE_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  hour12: false,
+});
+
 export function partsInZone(ms: number) {
-  const f = new Intl.DateTimeFormat("en-GB", {
-    timeZone: ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hour12: false,
-  });
   const m = Object.fromEntries(
-    f.formatToParts(new Date(ms)).filter((p) => p.type !== "literal").map((p) => [p.type, p.value])
+    ZONE_FORMAT.formatToParts(new Date(ms)).filter((p) => p.type !== "literal").map((p) => [p.type, p.value])
   );
   return { y: +m.year, mo: +m.month, d: +m.day, h: +m.hour };
 }
@@ -98,37 +100,48 @@ export type LinkyRow = {
   property: string;
   first: number;
   last: number;
+  daily?: boolean;
 };
 
-export function tierDeltaInHour(points: LinkyRow[], y: number, mo: number, d: number, h: number, tier: number) {
-  const key = "current_tier" + tier + "_summ_delivered";
-  const rows = points.filter((p) => {
-    if (p.property !== key) return false;
+/** Conso par heure locale, calculée en un seul passage sur les relevés. */
+export type HourIndex = Map<string, Mix>;
+
+function hourKey(y: number, mo: number, d: number, h: number) {
+  return `${y}-${mo}-${d}-${h}`;
+}
+
+export function indexByHour(points: LinkyRow[]): HourIndex {
+  const tiers = new Map<string, number>(REGS.map((r) => [`current_tier${r.tier}_summ_delivered`, r.tier]));
+  const index: HourIndex = new Map();
+  for (const p of points) {
+    const tier = tiers.get(p.property);
+    if (tier === undefined) continue;
     const t = Date.parse(p.hour);
-    if (!Number.isFinite(t)) return false;
-    const parts = partsInZone(t);
-    return parts.y === y && parts.mo === mo && parts.d === d && parts.h === h;
-  });
-  if (!rows.length) return 0;
-  const delta = rows[0].last - rows[0].first;
-  return Number.isFinite(delta) && delta >= 0 && delta < 50 ? delta : 0;
+    const delta = p.last - p.first;
+    if (!Number.isFinite(t) || !(delta >= 0 && delta < (p.daily ? 50 * 24 : 50))) continue;
+    const { y, mo, d, h } = partsInZone(t);
+    const key = hourKey(y, mo, d, h);
+    const mix = index.get(key) ?? emptyMix();
+    // Cumul : au passage à l’heure d’hiver, deux relevés partagent la même heure locale.
+    mix[tier] += delta;
+    index.set(key, mix);
+  }
+  return index;
 }
 
-export function hourMix(points: LinkyRow[], y: number, mo: number, d: number, h: number): Mix {
-  const mix = emptyMix();
-  for (const r of REGS) mix[r.tier] = tierDeltaInHour(points, y, mo, d, h, r.tier);
-  return mix;
+export function hourMix(index: HourIndex, y: number, mo: number, d: number, h: number): Mix {
+  return index.get(hourKey(y, mo, d, h)) ?? emptyMix();
 }
 
-export function dayMix(points: LinkyRow[], y: number, mo: number, d: number): Mix {
+export function dayMix(index: HourIndex, y: number, mo: number, d: number): Mix {
   let mix = emptyMix();
-  for (let h = 0; h < 24; h++) mix = addMix(mix, hourMix(points, y, mo, d, h));
+  for (let h = 0; h < 24; h++) mix = addMix(mix, hourMix(index, y, mo, d, h));
   return mix;
 }
 
-export function monthMix(points: LinkyRow[], y: number, mo: number): Mix {
+export function monthMix(index: HourIndex, y: number, mo: number): Mix {
   let mix = emptyMix();
   const n = daysInMonth(y, mo);
-  for (let d = 1; d <= n; d++) mix = addMix(mix, dayMix(points, y, mo, d));
+  for (let d = 1; d <= n; d++) mix = addMix(mix, dayMix(index, y, mo, d));
   return mix;
 }

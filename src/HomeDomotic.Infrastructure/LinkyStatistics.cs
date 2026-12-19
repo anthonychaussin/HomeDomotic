@@ -5,7 +5,7 @@ namespace HomeDomotic.Infrastructure;
 public sealed class LinkyStatistics(IConfiguration config)
 {
     public sealed record SeriesPoint(DateTimeOffset Hour, string Property, DateTimeOffset Start, DateTimeOffset End,
-        double First, double Last, double Minimum, double Maximum, double Average, long Samples);
+        double First, double Last, double Minimum, double Maximum, double Average, long Samples, bool Daily);
 
     public async Task<List<SeriesPoint>> ReadAsync(string deviceId, DateTimeOffset since, CancellationToken token)
     {
@@ -22,8 +22,14 @@ public sealed class LinkyStatistics(IConfiguration config)
             )
             select hour,key,min(recorded_at),max(recorded_at),
                    (array_agg(value order by recorded_at,id))[1],(array_agg(value order by recorded_at desc,id desc))[1],
-                   min(value),max(value),avg(value),count(*)
-            from measurements group by hour,key order by hour,key
+                   min(value),max(value),avg(value),count(*),false
+            from measurements group by hour,key
+            union all
+            -- Jours regroupés (plus de 30 jours) : un seul point, placé à minuit heure locale.
+            select day::timestamp at time zone 'Europe/Berlin',property,first_at,last_at,first_value,last_value,
+                   first_value,last_value,(first_value+last_value)/2,samples,true
+            from linky_daily where device_id=@id and day::timestamp at time zone 'Europe/Berlin'>=@since
+            order by 1,2
             """, db);
         cmd.Parameters.AddWithValue("id", deviceId);
         cmd.Parameters.AddWithValue("since", since.ToUniversalTime());
@@ -33,7 +39,7 @@ public sealed class LinkyStatistics(IConfiguration config)
             points.Add(new(reader.GetFieldValue<DateTimeOffset>(0), reader.GetString(1),
                 reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<DateTimeOffset>(3),
                 reader.GetDouble(4), reader.GetDouble(5), reader.GetDouble(6), reader.GetDouble(7),
-                reader.GetDouble(8), reader.GetInt64(9)));
+                reader.GetDouble(8), reader.GetInt64(9), reader.GetBoolean(10)));
         return points;
     }
 }

@@ -11,6 +11,7 @@ import {
   euro,
   fmt,
   hourMix,
+  indexByHour,
   mixEuro,
   mixKwh,
   monthMix,
@@ -58,24 +59,25 @@ function periodLabel(scale: string, c: Cursor) {
 }
 
 function buildBars(points: LinkyPoint[], scale: string, c: Cursor): Bar[] {
+  const index = indexByHour(points);
   if (scale === "hour") {
     return Array.from({ length: 24 }, (_, h) => ({
       label: String(h).padStart(2, "0"),
-      mix: hourMix(points, c.y, c.mo, c.d, h),
+      mix: hourMix(index, c.y, c.mo, c.d, h),
     }));
   }
   if (scale === "day") {
     const n = daysInMonth(c.y, c.mo);
     return Array.from({ length: n }, (_, i) => {
       const d = i + 1;
-      return { label: String(d), mix: dayMix(points, c.y, c.mo, d) };
+      return { label: String(d), mix: dayMix(index, c.y, c.mo, d) };
     });
   }
   return Array.from({ length: 12 }, (_, i) => {
     const mo = i + 1;
     return {
       label: new Date(Date.UTC(c.y, mo - 1, 1)).toLocaleDateString("fr-FR", { month: "short" }),
-      mix: monthMix(points, c.y, mo),
+      mix: monthMix(index, c.y, mo),
     };
   });
 }
@@ -234,6 +236,8 @@ export function EnergyPage() {
   const bars = useMemo(() => buildBars(linkyQ.data || [], scale, cursor), [linkyQ.data, scale, cursor]);
   const totalK = bars.reduce((s, b) => s + mixKwh(b.mix), 0);
   const totalE = bars.reduce((s, b) => s + mixEuro(b.mix), 0);
+  const dayStart = zonedTimeToUtc(cursor.y, cursor.mo, cursor.d, 0);
+  const dailyOnly = scale === "hour" && (linkyQ.data || []).some((p) => p.daily && Date.parse(p.hour) === dayStart);
   const now = berlinNowParts();
   const activeIndex =
     scale === "hour" && cursor.y === now.y && cursor.mo === now.mo && cursor.d === now.d
@@ -324,6 +328,8 @@ export function EnergyPage() {
           </p>
           {linkyQ.isLoading ? (
             <Muted>Lecture…</Muted>
+          ) : dailyOnly ? (
+            <Muted>Au-delà de 30 jours, seul le total de la journée est conservé.</Muted>
           ) : totalK <= 0 && !linkyQ.isFetching ? (
             <Muted>Pas encore de conso sur cette période — essayez Jour ou un jour précédent.</Muted>
           ) : (

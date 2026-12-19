@@ -23,6 +23,11 @@ public sealed class Store(IConfiguration config) : IDeviceStore
                 id bigint generated always as identity primary key,device_id text not null references devices(id) on delete cascade,
                 recorded_at timestamptz not null default now(),payload jsonb not null);
             create index if not exists linky_reports_time_idx on linky_reports(recorded_at);
+            create table if not exists linky_daily(
+                device_id text not null references devices(id) on delete cascade,day date not null,property text not null,
+                first_at timestamptz not null,last_at timestamptz not null,
+                first_value double precision not null,last_value double precision not null,samples bigint not null,
+                primary key(device_id,day,property));
             alter table devices add column if not exists reported_power text;
             alter table devices add column if not exists power_reported_at timestamptz;
             alter table devices add column if not exists availability text not null default 'unknown';
@@ -543,7 +548,32 @@ public sealed class Store(IConfiguration config) : IDeviceStore
     public async Task PruneHistoryAsync()
     {
         await using var db = new NpgsqlConnection(Cs); await db.OpenAsync();
-        await using var cmd = new NpgsqlCommand("delete from linky_reports where recorded_at<now()-interval '30 days';delete from metric_events where recorded_at<now()-interval '30 days';delete from learning_events where recorded_at<now()-interval '30 days';delete from metric_hourly where bucket_start<now()-interval '2 years'", db); await cmd.ExecuteNonQueryAsync();
+        // Au-delà de 30 jours, le compteur ne garde qu'une consommation par jour (index de début et de fin).
+        // Seuls des jours locaux entiers sont regroupés, dans la même transaction que leur effacement.
+        await using var tx = await db.BeginTransactionAsync();
+        await using (var linky = new NpgsqlCommand("""
+            with removed as (
+                delete from linky_reports
+                where recorded_at<date_trunc('day',(now()-interval '30 days') at time zone 'Europe/Berlin') at time zone 'Europe/Berlin'
+                returning id,device_id,recorded_at,payload
+            ), measurements as (
+                select device_id,(recorded_at at time zone 'Europe/Berlin')::date as day,field.key,recorded_at,id,
+                       (field.value::text)::double precision as value
+                from removed cross join lateral jsonb_each(payload) field
+                where jsonb_typeof(field.value)='number' and field.key ~ '^current_(tier[0-9]+_)?summ_delivered$'
+            )
+            insert into linky_daily(device_id,day,property,first_at,last_at,first_value,last_value,samples)
+            select device_id,day,key,min(recorded_at),max(recorded_at),
+                   (array_agg(value order by recorded_at,id))[1],(array_agg(value order by recorded_at desc,id desc))[1],count(*)
+            from measurements group by device_id,day,key
+            on conflict(device_id,day,property) do update set
+                first_value=case when excluded.first_at<linky_daily.first_at then excluded.first_value else linky_daily.first_value end,
+                last_value=case when excluded.last_at>linky_daily.last_at then excluded.last_value else linky_daily.last_value end,
+                first_at=least(linky_daily.first_at,excluded.first_at),last_at=greatest(linky_daily.last_at,excluded.last_at),
+                samples=linky_daily.samples+excluded.samples
+            """, db, tx)) await linky.ExecuteNonQueryAsync();
+        await using var cmd = new NpgsqlCommand("delete from metric_events where recorded_at<now()-interval '30 days';delete from learning_events where recorded_at<now()-interval '30 days';delete from metric_hourly where bucket_start<now()-interval '2 years'", db, tx); await cmd.ExecuteNonQueryAsync();
+        await tx.CommitAsync();
     }
     private static async Task InsertLearningAsync(NpgsqlConnection db, NpgsqlTransaction tx, string id, string kind, string value)
     {
