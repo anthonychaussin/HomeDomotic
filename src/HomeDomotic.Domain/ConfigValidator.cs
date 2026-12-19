@@ -9,7 +9,7 @@ public static class ConfigValidator
     /// <summary>Kinds acceptés par <see cref="Trigger"/> — doit couvrir <c>shared/scenario-steps.json</c> (test de parité).</summary>
     public static readonly IReadOnlySet<string> TriggerKinds = new HashSet<string>(StringComparer.Ordinal)
     {
-        "manual.only", "solar.check", HomeArrivalRule.EventKind, "return.motion", "sensor.lux", "light.turned_on",
+        "manual.only", "solar.check", HomeArrivalRule.EventKind, HomeAwayRule.DepartureEventKind, "return.motion", "sensor.lux", "light.turned_on",
         "device.changed", "network.quiet_departure", "network.enter", "network.leave", "clock.at", "sunrise", "sunset",
         "weather.updated", "mode.changed",
     };
@@ -275,7 +275,8 @@ public static class ConfigValidator
     {
         switch (String(t, "kind"))
         {
-            case "manual.only": case "solar.check": case HomeArrivalRule.EventKind: break;
+            case "manual.only": case "solar.check": case HomeArrivalRule.EventKind:
+            case HomeAwayRule.DepartureEventKind: break;
             case "return.motion":
             case "sensor.lux":
             case "light.turned_on": RequireText(t, "deviceId", 100); break;

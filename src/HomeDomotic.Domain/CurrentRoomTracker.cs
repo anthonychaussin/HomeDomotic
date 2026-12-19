@@ -27,7 +27,8 @@ public sealed class CurrentRoomTracker
         Snapshot Before,
         Snapshot After,
         bool RoomChanged,
-        string Reason);
+        string Reason,
+        bool Bleed = false);
 
     private Snapshot state = new(null, null, null, null, null, null, false, false, null);
     private readonly Dictionary<string, RoomDef> rooms;
@@ -51,8 +52,8 @@ public sealed class CurrentRoomTracker
         if (!rooms.ContainsKey(detection.RoomId))
             return NoChange(before, "pièce inconnue");
 
-        // Présence réelle alors que le téléphone est hors Wi‑Fi : quelqu’un est
-        // à la maison → sortir d’absent (sinon les lumières restent bloquées).
+        // Présence alors que la maison était déclarée vide : on préfère rendre la
+        // lumière tout de suite, quitte à ce qu’un radar se soit déclenché seul.
         if (state.Away)
         {
             state = new(
@@ -65,7 +66,7 @@ public sealed class CurrentRoomTracker
                 Away: false,
                 NightHold: false,
                 NightRoomId: null);
-            return new(before, state, true, "présence — fin d’absent (téléphone hors Wi‑Fi)");
+            return new(before, state, true, "présence — fin d’absent");
         }
 
         if (state.NightHold)
@@ -101,9 +102,9 @@ public sealed class CurrentRoomTracker
             // Bleed cloison : ignorer si l’ancienne pièce est encore « vue » ou
             // si la bascule arrive trop tôt après la dernière détection locale.
             if (previousRoomStillOccupied)
-                return NoChange(before, "bleed — ancienne pièce encore occupée");
+                return NoChange(before, "bleed — ancienne pièce encore occupée") with { Bleed = true };
             if (state.LastDetectionAt is { } last && detection.At - last < TimeSpan.FromSeconds(4))
-                return NoChange(before, "bleed — bascule trop rapide sans porte");
+                return NoChange(before, "bleed — bascule trop rapide sans porte") with { Bleed = true };
         }
 
         state = new(
@@ -119,19 +120,31 @@ public sealed class CurrentRoomTracker
         return new(before, state, true, "relais — nouvelle pièce courante");
     }
 
+    /// <summary>
+    /// Revérifie une détection d’abord prise pour une traversée de cloison : si la pièce courante n’a pas
+    /// changé entre-temps et que le capteur voit toujours quelqu’un, la personne y est vraiment entrée.
+    /// On n’y bascule que pour la salle de bains ; depuis celle-ci, l’Entrée est seulement éclairée, sinon
+    /// un radar de passage ferait éteindre la lumière de quelqu’un sous la douche.
+    /// </summary>
+    public Transition? ConfirmBleed(Detection detection, string? roomAtDetection, DateTimeOffset at)
+    {
+        if (state.Away || state.NightHold || state.RoomId != roomAtDetection ||
+            !rooms.TryGetValue(detection.RoomId, out var room)) return null;
+        var before = state;
+        if (!room.IsBathroom) return NoChange(before, "cloison — passage confirmé, pièce éclairée aussi");
+        state = state with
+        {
+            RoomId = detection.RoomId, RoomName = detection.RoomName, SensorId = detection.SensorId,
+            SensorName = detection.SensorName, Since = detection.At, LastDetectionAt = at
+        };
+        return new(before, state, true, "cloison — présence confirmée, nouvelle pièce courante");
+    }
+
     public Transition OnAway(DateTimeOffset at)
     {
         var before = state;
         state = new(null, null, null, null, null, at, Away: true, NightHold: false, NightRoomId: null);
-        return new(before, state, before.RoomId is not null || !before.Away, "téléphone hors Wi‑Fi — foyer vide");
-    }
-
-    public Transition OnHome(DateTimeOffset at)
-    {
-        var before = state;
-        if (!state.Away) return NoChange(before, "déjà à la maison");
-        state = state with { Away = false, LastDetectionAt = at };
-        return new(before, state, false, "téléphone de retour");
+        return new(before, state, before.RoomId is not null || !before.Away, "porte puis silence — foyer vide");
     }
 
     public Transition BeginNightHold(string roomId, string roomName, DateTimeOffset at)
@@ -163,7 +176,7 @@ public sealed class CurrentRoomTracker
 
     public string Describe(TimeZoneInfo tz)
     {
-        if (state.Away) return "Absent (téléphone hors Wi‑Fi).";
+        if (state.Away) return "Absent.";
         if (state.RoomId is null) return "Pièce inconnue.";
         var local = TimeZoneInfo.ConvertTime(state.Since ?? state.LastDetectionAt ?? DateTimeOffset.UtcNow, tz);
         var since = local.ToString("HH:mm");

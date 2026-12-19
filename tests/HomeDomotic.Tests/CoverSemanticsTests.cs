@@ -39,4 +39,12 @@ public class CoverSemanticsTests
         Assert.NotNull(pos);
         Assert.Equal(0, pos!.Value.GetInt32());
     }
+
+    [Theory]
+    [InlineData("""{"position":100,"state":"OPEN"}""", false)] // 18/12 : volet fermé, la chambre restait éteinte.
+    [InlineData("""{"position":85}""", false)]
+    [InlineData("""{"position":0,"state":"CLOSE"}""", true)]
+    [InlineData("""{}""", false)]
+    public void Closed_shutter_lets_the_room_light_up(string state, bool daylight) =>
+        Assert.Equal(daylight, CoverSemantics.LetsDaylightIn(System.Text.Json.JsonDocument.Parse(state).RootElement));
 }

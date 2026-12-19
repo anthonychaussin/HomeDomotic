@@ -77,6 +77,11 @@
       "sentence": "Porte d’entrée ouverte alors que la maison était vide",
       "fields": []
     },
+    "home.departure": {
+      "label": "Départ de la maison", "icon": "leave", "group": "Présence",
+      "sentence": "Porte d’entrée ouverte puis 15 min sans présence",
+      "fields": []
+    },
     "manual.only": {
       "label": "Lancement manuel", "icon": "hand", "group": "Autres",
       "sentence": "Lancé à la main",

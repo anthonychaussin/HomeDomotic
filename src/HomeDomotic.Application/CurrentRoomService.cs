@@ -14,6 +14,8 @@ public sealed class CurrentRoomService(
     IAutomationEventBus events)
 {
     public const string FactKey = "current-room";
+    /// <summary>Temps laissé à quelqu’un qui ne fait que passer pour être vu dans une autre pièce.</summary>
+    private static readonly TimeSpan BleedConfirm = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan OffDebounce = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan DoorRecent = TimeSpan.FromSeconds(60);
     /// <summary>Après un allumage manuel / physique, aucune règle auto ne doit rééteindre.</summary>
@@ -30,11 +32,13 @@ public sealed class CurrentRoomService(
     private static readonly TimeSpan VacateMaxWait = TimeSpan.FromHours(6);
     public const string EntryDoorFactKey = "entry-door-open-at";
     public const string InteriorPresenceFactKey = "interior-presence-at";
+    public const string InteriorClearedFactKey = "interior-cleared-at";
+    public const string InteriorMotionFactKey = "interior-motion-at";
+    public const string AwayFactKey = "home-away-at";
 
     private readonly object gate = new();
     private CurrentRoomTracker? tracker;
     private readonly Dictionary<string, CancellationTokenSource> pendingOffs = new(StringComparer.Ordinal);
-    private string? lastAwayVeto;
 
     public async Task<CurrentRoomTracker.Snapshot> GetSnapshotAsync()
     {
@@ -55,46 +59,7 @@ public sealed class CurrentRoomService(
         await EnsureTrackerAsync();
         if (await IsVacationPausedAsync()) return;
 
-        if (e.Kind is "network.leave" or "network.quiet_departure")
-        {
-            if (!await IsPhoneNetworkAsync(e)) return;
-            // Le téléphone seul ne prouve pas l’absence (MAC aléatoire, Wi‑Fi coupé) :
-            // la porte d’entrée et les capteurs de présence font foi.
-            var verdict = HomeAwayRule.Evaluate(
-                e.At,
-                await FactTimeAsync(EntryDoorFactKey),
-                await FactTimeAsync(InteriorPresenceFactKey),
-                await AnyInteriorPresenceLiveAsync());
-            if (!verdict.Allowed)
-            {
-                bool alreadyAway;
-                lock (gate) alreadyAway = tracker!.State.Away;
-                if (!alreadyAway && !string.Equals(lastAwayVeto, verdict.Reason, StringComparison.Ordinal))
-                {
-                    lastAwayVeto = verdict.Reason;
-                    await config.LogDecisionAsync("current-room", "home", "away-veto", verdict.Reason, new { e.Kind });
-                }
-                return;
-            }
-            lastAwayVeto = null;
-            CurrentRoomTracker.Transition t;
-            lock (gate) t = tracker!.OnAway(e.At);
-            await PersistAsync(t);
-            // Une seule extinction à l’entrée en absent — sinon chaque poll réseau
-            // (quiet_departure) ré-éteint les lumières et empêche tout allumage manuel.
-            if (!t.Before.Away && t.After.Away)
-                await TurnAllLightsOffAsync("absent");
-            return;
-        }
-
-        if (e.Kind == "network.enter")
-        {
-            if (!await IsPhoneNetworkAsync(e)) return;
-            CurrentRoomTracker.Transition t;
-            lock (gate) t = tracker!.OnHome(e.At);
-            await PersistAsync(t);
-            return;
-        }
+        if (e.Kind == "clock.at") { await CheckDepartureAsync(e.At); return; }
 
         if (e.Kind != "device.changed") return;
         if (!e.Payload.TryGetProperty("deviceId", out var idEl) || idEl.GetString() is not { } deviceId) return;
@@ -124,14 +89,20 @@ public sealed class CurrentRoomService(
             return;
         }
 
-        if (!PresenceBecameTrue(previous, current)) return;
+        var rising = BecameTrue(previous, current, "presence") || BecameTrue(previous, current, "occupancy");
+        var cleared = BecameTrue(current, previous, "presence") || BecameTrue(current, previous, "occupancy");
+        if (!rising && !cleared) return;
 
         var map = await SensorRoomMapAsync();
         if (!map.TryGetValue(deviceId, out var binding)) return;
 
         if (!await IsOutdoorAsync(binding.RoomId))
-            await config.SetFactAsync(InteriorPresenceFactKey,
-                JsonSerializer.SerializeToElement(new { at = e.At, deviceId, roomId = binding.RoomId }));
+        {
+            var seen = JsonSerializer.SerializeToElement(new { at = e.At, deviceId, roomId = binding.RoomId });
+            await config.SetFactAsync(rising ? InteriorPresenceFactKey : InteriorClearedFactKey, seen);
+            if (rising && BecameTrue(previous, current, "occupancy")) await config.SetFactAsync(InteriorMotionFactKey, seen);
+        }
+        if (!rising) return;
 
         var doorRecent = await DoorRecentlyOpenAsync(e.At);
         var prevOccupied = await RoomPresenceLiveAsync(tracker!.State.RoomId);
@@ -158,6 +129,8 @@ public sealed class CurrentRoomService(
             });
 
         if (transition.After.NightHold || transition.After.Away) return;
+        if (transition.Bleed)
+            ConfirmBleedLater(new(deviceId, binding.SensorName, binding.RoomId, binding.RoomName, e.At), transition.After.RoomId);
         if (transition.RoomChanged)
             await ApplyRoomSwitchAsync(transition.Before.RoomId, transition.After.RoomId!);
         else if (transition.After.RoomId is not null)
@@ -184,14 +157,44 @@ public sealed class CurrentRoomService(
         await config.LogDecisionAsync("current-room", t.After.RoomId ?? "", "morning", t.Reason, null);
     }
 
+    private void ConfirmBleedLater(CurrentRoomTracker.Detection detection, string? roomAtDetection) =>
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(BleedConfirm);
+                if (await IsVacationPausedAsync() || !await RoomPresenceLiveAsync(detection.RoomId)) return;
+                CurrentRoomTracker.Transition? t;
+                lock (gate) t = tracker!.ConfirmBleed(detection, roomAtDetection, DateTimeOffset.UtcNow);
+                if (t is null) return;
+                await PersistAsync(t);
+                await config.LogDecisionAsync("current-room", detection.RoomId, t.RoomChanged ? "switch" : "light", t.Reason,
+                    new { room = detection.RoomName, sensor = detection.SensorName });
+                if (t.RoomChanged) await ApplyRoomSwitchAsync(t.Before.RoomId, detection.RoomId);
+                else
+                {
+                    CancelPendingOff(detection.RoomId);
+                    await EnsureRoomLightsOnAsync(detection.RoomId);
+                    ScheduleVacate(detection.RoomId);
+                }
+            }
+            catch (Exception ex)
+            {
+                await config.LogDecisionAsync("current-room", detection.RoomId, "error", ex.Message, null);
+            }
+        });
+
     private async Task ApplyRoomSwitchAsync(string? previousRoomId, string newRoomId)
     {
         CancelPendingOff(newRoomId);
         await EnsureRoomLightsOnAsync(newRoomId);
         if (previousRoomId is null || previousRoomId == newRoomId) return;
         if (await IsOutdoorAsync(previousRoomId)) return;
+        ScheduleVacate(previousRoomId);
+    }
 
-        var leaveRoom = previousRoomId;
+    private void ScheduleVacate(string leaveRoom)
+    {
         var cts = new CancellationTokenSource();
         lock (gate)
         {
@@ -332,7 +335,7 @@ public sealed class CurrentRoomService(
 
     private async Task<bool> ShouldLightRoomAsync(string roomId)
     {
-        // Chambre : volet fermé (≤ 20 %) comme avant, sinon on n’allume pas le jour.
+        // Chambre : volet ouvert à 20 % au plus, sinon on n’allume pas le jour.
         var name = await RoomNameAsync(roomId) ?? "";
         if (name.Contains("Chambre", StringComparison.OrdinalIgnoreCase))
         {
@@ -345,9 +348,7 @@ public sealed class CurrentRoomService(
                 var shutter = devices.FirstOrDefault(d => d.Id == shutterId);
                 if (shutter is null) continue;
                 using var doc = JsonDocument.Parse(shutter.State);
-                if (doc.RootElement.TryGetProperty("position", out var pos) &&
-                    pos.TryGetInt32(out var openPct) && openPct > 20)
-                    return false;
+                if (CoverSemantics.LetsDaylightIn(doc.RootElement)) return false;
             }
         }
         return true;
@@ -484,37 +485,15 @@ public sealed class CurrentRoomService(
                until > DateTimeOffset.UtcNow;
     }
 
-    private static bool PresenceBecameTrue(JsonElement previous, JsonElement current)
-    {
-        foreach (var prop in new[] { "presence", "occupancy" })
-        {
-            if (!current.TryGetProperty(prop, out var now) || !previous.TryGetProperty(prop, out var before)) continue;
-            if (now.ValueKind == JsonValueKind.True && before.ValueKind != JsonValueKind.True) return true;
-        }
-        return false;
-    }
+    private static bool BecameTrue(JsonElement previous, JsonElement current, string property) =>
+        current.TryGetProperty(property, out var now) && previous.TryGetProperty(property, out var before) &&
+        now.ValueKind == JsonValueKind.True && before.ValueKind != JsonValueKind.True;
 
     private static bool ContactBecameOpen(JsonElement previous, JsonElement current)
     {
         if (!current.TryGetProperty("contact", out var now) || !previous.TryGetProperty("contact", out var before))
             return false;
         return before.ValueKind == JsonValueKind.True && now.ValueKind == JsonValueKind.False;
-    }
-
-    /// <summary>
-    /// Seul un téléphone suivi (monitorQuietDeparture) peut déclencher l’absence :
-    /// un PC ou un Thermomix qui s’éteint (ou s’allume après une coupure) ne dit rien de l’occupant.
-    /// </summary>
-    private async Task<bool> IsPhoneNetworkAsync(AutomationEvent e)
-    {
-        if (!e.Payload.TryGetProperty("networkDeviceId", out var idEl) ||
-            idEl.GetString() is not { } id ||
-            !Guid.TryParse(id, out var guid))
-            return false;
-        var item = await config.FindAsync(guid);
-        return item is not null &&
-               item.Data.TryGetProperty("monitorQuietDeparture", out var monitored) &&
-               monitored.ValueKind == JsonValueKind.True;
     }
 
     private async Task<DateTimeOffset?> FactTimeAsync(string key)
@@ -542,14 +521,42 @@ public sealed class CurrentRoomService(
         return false;
     }
 
-    private async Task<bool> AnyInteriorPresenceLiveAsync()
+    /// <summary>Chaque minute : la porte d’entrée et les capteurs disent-ils que la maison est vide ?</summary>
+    private async Task CheckDepartureAsync(DateTimeOffset at)
     {
-        var rooms = (await SensorRoomMapAsync()).Values.Select(b => b.RoomId).Distinct(StringComparer.Ordinal);
-        foreach (var roomId in rooms)
+        lock (gate) if (tracker!.State.Away) return;
+        var door = await FactTimeAsync(EntryDoorFactKey);
+        var awayAt = await FactTimeAsync(AwayFactKey);
+        var (available, live) = await InteriorSensorsAsync();
+        var verdict = HomeAwayRule.Evaluate(at, new(
+            door,
+            await FactTimeAsync(InteriorPresenceFactKey),
+            await FactTimeAsync(InteriorClearedFactKey),
+            await FactTimeAsync(InteriorMotionFactKey),
+            awayAt, live, available));
+        if (!verdict.Allowed) return;
+
+        CurrentRoomTracker.Transition t;
+        lock (gate) t = tracker!.OnAway(at);
+        await PersistAsync(t);
+        await config.LogDecisionAsync("current-room", "home", "away", verdict.Reason, new { door });
+        await TurnAllLightsOffAsync("absent");
+        if (awayAt > door) return; // Même sortie : les scénarios de départ ont déjà tourné.
+        await config.SetFactAsync(AwayFactKey, JsonSerializer.SerializeToElement(new { at }));
+        events.Publish(HomeAwayRule.DepartureEventKind, new { at, door }, $"departure:{door!.Value.UtcTicks}");
+    }
+
+    private async Task<(bool Available, bool Live)> InteriorSensorsAsync()
+    {
+        var devices = (await store.GetDevicesAsync()).ToDictionary(d => d.Id, StringComparer.Ordinal);
+        var available = false;
+        foreach (var (sensorId, binding) in await SensorRoomMapAsync())
         {
-            if (await IsOutdoorAsync(roomId)) continue;
-            if (await RoomPresenceLiveAsync(roomId)) return true;
+            if (await IsOutdoorAsync(binding.RoomId)) continue;
+            if (devices.GetValueOrDefault(sensorId)?.Availability != "online") continue;
+            available = true;
+            if (await RoomPresenceLiveAsync(binding.RoomId)) return (true, true);
         }
-        return false;
+        return (available, false);
     }
 }

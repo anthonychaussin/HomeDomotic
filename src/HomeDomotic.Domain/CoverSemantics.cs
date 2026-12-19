@@ -26,6 +26,9 @@ public static class CoverSemantics
         return ToOpenPercent(roller);
     }
 
+    /// <summary>Volet ouvert à plus de 20 % : inutile d’allumer la pièce en y entrant.</summary>
+    public static bool LetsDaylightIn(JsonElement state) => ToOpenPercent(state) > 20;
+
     public static int ToRollerPosition(int openPercent) => ClampPercent(100 - ClampPercent(openPercent));
 
     /// <summary>État logique dérivé du rouleau (ignore le <c>state</c> Z2M souvent incohérent).</summary>

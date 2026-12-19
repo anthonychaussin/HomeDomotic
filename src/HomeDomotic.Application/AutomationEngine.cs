@@ -731,10 +731,7 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         var sun = await config.GetFactAsync("sun");
         if (sun is null || !Time(sun.Value, "sunrise", out var rise) || !Time(sun.Value, "sunset", out var set) ||
             at < rise || at >= set) return (false, "Hors jour solaire (avant lever ou après coucher).");
-        var phone = await config.GetFactAsync("network:" + phoneId);
-        if (phone is null || !phone.Value.TryGetProperty("status", out var status) || !status.ValueEquals("present") ||
-            !Time(phone.Value, "lastSeen", out var seen) || seen > at || at - seen > TimeSpan.FromSeconds(90))
-            return (false, "Téléphone absent ou présence réseau trop ancienne (> 90 s).");
+        if ((await currentRoom.GetSnapshotAsync()).Away) return (false, "Maison vide.");
         var mode = (await config.ListAsync("mode")).FirstOrDefault();
         if (mode?.Data.TryGetProperty("value", out var value) == true &&
             (value.ValueEquals("away") || value.ValueEquals("vacation")))
@@ -745,9 +742,8 @@ public sealed class AutomationEngine(IConfigStore config, IDeviceStore store, Co
         if (!(allowSun && await IsSunnyAsync(at)))
         {
             if (at < rise.AddHours(1)) return (false, "Avant lever + 1 h (attente présence du matin).");
-            if (!Time(phone.Value, "presentSince", out var arrival) || arrival > at)
-                return (false, "Séjour Wi‑Fi du téléphone invalide.");
-            var since = arrival > rise ? arrival : rise;
+            var home = await config.GetFactAsync(HomeArrivalRule.FactKey);
+            var since = home is not null && Time(home.Value, "at", out var arrival) && arrival > rise && arrival <= at ? arrival : rise;
             if (!await store.WasOccupiedSinceAsync(sensorId, since, at))
                 return (false, "Aucune présence salon depuis le lever solaire.");
             // ok via présence
