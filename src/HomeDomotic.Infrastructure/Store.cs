@@ -63,32 +63,35 @@ public sealed class Store(IConfiguration config) : IDeviceStore
             create index if not exists learning_events_time_idx on learning_events(recorded_at);
             """, db); await cmd.ExecuteNonQueryAsync();
     }
-    public async Task PrepareLightRecoveryAsync()
+    /// <summary>
+    /// Mémorise l’état des lampes au premier lancement du serveur après un redémarrage du Pi, avant toute
+    /// réception Zigbee. Une lampe déjà coupée au mur est ignorée : son prochain allumage doit rester libre.
+    /// </summary>
+    public async Task PrepareLightRecoveryAsync(string? bootId = null)
     {
-        if (!OperatingSystem.IsLinux()) return;
-        var line = File.ReadLines("/proc/stat").First(s => s.StartsWith("btime ", StringComparison.Ordinal));
-        var boot = DateTimeOffset.FromUnixTimeSeconds(long.Parse(line[6..]));
+        if (bootId is null && !OperatingSystem.IsLinux()) return;
         await using var db = new NpgsqlConnection(Cs);
         await db.OpenAsync();
         await using var cmd = new NpgsqlCommand("""
             insert into runtime_facts(key,value)
             select 'local:boot-power:' || d.id, jsonb_build_object('boot', @boot, 'state',
               case when i.issued > coalesce(d.power_reported_at,d.updated_at) or coalesce(d.reported_power,d.state->>'state') is null
-                   then i.power else coalesce(d.reported_power,d.state->>'state') end)
+                   then i.power else coalesce(d.reported_power,d.state->>'state') end,
+              'intent', (select value->>'issued' from runtime_facts where key='local:power-intent:' || d.id))
             from devices d
             left join lateral (
               select (value->>'issued')::timestamptz issued, value->'payload'->>'state' power
               from runtime_facts where key in ('local:power-intent:' || d.id,'local:intent:' || d.id)
               and value->>'status'='published' and value->'payload'->>'state' in ('ON','OFF')
-              and (value->>'issued')::timestamptz < @boot order by issued desc limit 1
+              order by issued desc limit 1
             ) i on true
-            where coalesce(d.power_reported_at,d.updated_at) < @boot
+            where d.availability <> 'offline'
               and exists(select 1 from config_items c where c.kind='assignment' and not c.deleted
                          and c.data->>'deviceId'=d.id and c.data->>'role'='light')
             on conflict(key) do update set value=excluded.value,updated_at=now()
-            where (runtime_facts.value->>'boot')::timestamptz < @boot
+            where runtime_facts.value->>'boot' is distinct from @boot
             """, db);
-        cmd.Parameters.AddWithValue("boot", boot);
+        cmd.Parameters.AddWithValue("boot", bootId ?? HostBoot.Id());
         await cmd.ExecuteNonQueryAsync();
     }
     public async Task<List<Device>> GetDevicesAsync()

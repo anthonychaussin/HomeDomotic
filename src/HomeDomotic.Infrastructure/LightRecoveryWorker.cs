@@ -1,16 +1,18 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace HomeDomotic.Infrastructure;
 
+/// <summary>Après un redémarrage du Pi, remet chaque lampe dans son état d’avant la coupure.</summary>
 public sealed class LightRecoveryWorker(IConfigStore config, IDeviceStore devices, ZigbeeGateway gateway,
     CommandService commands, ILogger<LightRecoveryWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken token)
     {
-        if (!OperatingSystem.IsLinux()) return;
-        var line = File.ReadLines("/proc/stat").First(s => s.StartsWith("btime ", StringComparison.Ordinal));
-        var boot = DateTimeOffset.FromUnixTimeSeconds(long.Parse(line[6..]));
-        while (DateTimeOffset.UtcNow - boot < TimeSpan.FromMinutes(3) && !token.IsCancellationRequested)
+        if (!OperatingSystem.IsLinux() || !LightRecoveryRule.FollowsPiRestart(HostBoot.Uptime())) return;
+        var boot = HostBoot.Id();
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < LightRecoveryRule.Window && !token.IsCancellationRequested)
         {
             if (gateway.IsConnected)
                 foreach (var device in await devices.GetDevicesAsync())
@@ -23,19 +25,16 @@ public sealed class LightRecoveryWorker(IConfigStore config, IDeviceStore device
         }
     }
 
-    private async Task RestoreAsync(string id, DateTimeOffset boot, CancellationToken token)
+    private async Task RestoreAsync(string id, string boot, CancellationToken token)
     {
         var key = "local:boot-power:" + id;
-        var target = await config.GetFactAsync(key);
-        if (target is null || target.Value.GetProperty("boot").GetDateTimeOffset() != boot ||
-            target.Value.TryGetProperty("done", out _) ||
-            target.Value.GetProperty("state").GetString() is not ("ON" or "OFF")) return;
-        var state = target.Value.GetProperty("state");
-        async Task<bool> Current()
-        {
-            var intent = await config.GetFactAsync("local:power-intent:" + id);
-            return intent is null || intent.Value.GetProperty("issued").GetDateTimeOffset() < boot;
-        }
+        if (await config.GetFactAsync(key) is not { } target || target.GetProperty("boot").GetString() != boot ||
+            target.TryGetProperty("done", out _) ||
+            target.GetProperty("state").GetString() is not ("ON" or "OFF")) return;
+        var state = target.GetProperty("state");
+        var before = target.GetProperty("intent").GetString();
+        async Task<bool> Current() =>
+            !LightRecoveryRule.Superseded(await config.GetFactAsync("local:power-intent:" + id), before);
         if (await Current())
         {
             var power = await gateway.ReadAttributeAsync(id, "genOnOff", "onOff", token);
@@ -48,7 +47,10 @@ public sealed class LightRecoveryWorker(IConfigStore config, IDeviceStore device
             };
             if (on is null) return;
             if (on != state.ValueEquals("ON"))
+            {
                 await commands.RestoreIfCurrentAsync(new(id, "state", state), Current);
+                return; // Relu au passage suivant : la reprise n’est close qu’une fois l’état constaté.
+            }
         }
         await config.SetFactAsync(key, JsonSerializer.SerializeToElement(new { boot, state, done = true }));
     }
