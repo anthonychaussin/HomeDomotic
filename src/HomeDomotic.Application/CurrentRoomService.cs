@@ -89,6 +89,8 @@ public sealed class CurrentRoomService(
             return;
         }
 
+        await EndNightOnWakeUpAsync(e.At, deviceId, previous, current);
+
         var rising = BecameTrue(previous, current, "presence") || BecameTrue(previous, current, "occupancy");
         var cleared = BecameTrue(current, previous, "presence") || BecameTrue(current, previous, "occupancy");
         if (!rising && !cleared) return;
@@ -148,13 +150,36 @@ public sealed class CurrentRoomService(
         await config.LogDecisionAsync("current-room", roomId, "night", t.Reason, null);
     }
 
-    public async Task EndNightHoldAsync(DateTimeOffset at)
+    public async Task EndNightHoldAsync(DateTimeOffset at, string reason = "fin tenue nuit (Matin)")
     {
         await EnsureTrackerAsync();
         CurrentRoomTracker.Transition t;
-        lock (gate) t = tracker!.EndNightHold(at);
+        lock (gate) t = tracker!.EndNightHold(at, reason);
         await PersistAsync(t);
         await config.LogDecisionAsync("current-room", t.After.RoomId ?? "", "morning", t.Reason, null);
+    }
+
+    /// <summary>L’occupant s’est levé : la présence reprend la main sans attendre le scénario « Matin ».</summary>
+    private async Task EndNightOnWakeUpAsync(DateTimeOffset at, string deviceId, JsonElement previous, JsonElement current)
+    {
+        CurrentRoomTracker.Snapshot night;
+        lock (gate) night = tracker!.State;
+        var local = TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, Berlin).DateTime);
+        if (!WakeUpRule.CanEnd(night, at, local)) return;
+
+        var shutter = WakeUpRule.ShutterOpened(previous, current);
+        if (!shutter && !BecameTrue(previous, current, "occupancy")) return;
+        foreach (var a in await config.ListAsync("assignment"))
+        {
+            if (!a.Data.GetProperty("deviceId").ValueEquals(deviceId)) continue;
+            var roomId = a.Data.GetProperty("roomId").GetString()!;
+            var proof = shutter
+                ? a.Data.GetProperty("role").ValueEquals("shutter")
+                : a.Data.GetProperty("role").ValueEquals("sensor") && roomId != night.NightRoomId;
+            if (!proof || await IsOutdoorAsync(roomId)) continue;
+            await EndNightHoldAsync(at, shutter ? "réveil — volet ouvert" : "réveil — mouvement hors de la chambre");
+            return;
+        }
     }
 
     private void ConfirmBleedLater(CurrentRoomTracker.Detection detection, string? roomAtDetection) =>

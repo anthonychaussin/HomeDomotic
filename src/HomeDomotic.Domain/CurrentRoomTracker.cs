@@ -19,7 +19,8 @@ public sealed class CurrentRoomTracker
         DateTimeOffset? LastDetectionAt,
         bool Away,
         bool NightHold,
-        string? NightRoomId);
+        string? NightRoomId,
+        DateTimeOffset? NightSince = null);
 
     public sealed record Detection(string SensorId, string SensorName, string RoomId, string RoomName, DateTimeOffset At);
 
@@ -154,6 +155,7 @@ public sealed class CurrentRoomTracker
         {
             NightHold = true,
             NightRoomId = roomId,
+            NightSince = at,
             RoomId = roomId,
             RoomName = roomName,
             Since = at,
@@ -162,12 +164,12 @@ public sealed class CurrentRoomTracker
         return new(before, state, before.RoomId != roomId, "Bonne nuit — tenue nuit");
     }
 
-    public Transition EndNightHold(DateTimeOffset at)
+    public Transition EndNightHold(DateTimeOffset at, string reason = "fin tenue nuit (Matin)")
     {
         var before = state;
         if (!state.NightHold) return NoChange(before, "pas de tenue nuit");
-        state = state with { NightHold = false, NightRoomId = null, LastDetectionAt = at };
-        return new(before, state, false, "fin tenue nuit (Matin)");
+        state = state with { NightHold = false, NightRoomId = null, NightSince = null, LastDetectionAt = at };
+        return new(before, state, false, reason);
     }
 
     public void Restore(Snapshot snapshot) => state = snapshot;
