@@ -5,6 +5,7 @@ import { useHomeData } from "../hooks/useHomeData";
 import { isMetricDevice, metricProperties, metricUnit, propertyLabel } from "../lib/profiles";
 import { climateCutoffLabel, ignoresClimate, parseClimatePolicy } from "../lib/climatePolicy";
 import { formatTemperatureC } from "../lib/formatTemperature";
+import { DEFAULT_WAKE_UP, NIGHT_DELAYS, delayLabel, parseWakeUp, wakeUpError, type WakeUp } from "../lib/wakeUp";
 import { Btn, Card, Field, Input, Muted, PageTitle, Select } from "../ui/primitives";
 
 function Back() {
@@ -23,7 +24,7 @@ export function PlusHub() {
     { to: "/plus/activite", title: "Activité", desc: "Timeline et journal" },
     { to: "/plus/sante", title: "Santé", desc: "Appareils hors ligne" },
     { to: "/plus/sauvegarde", title: "Sauvegarde", desc: "Exporter / restaurer" },
-    { to: "/plus/reglages", title: "Réglages", desc: "Position et présence" },
+    { to: "/plus/reglages", title: "Réglages", desc: "Position, présence et mode nuit" },
     { to: "/plus/reseau", title: "Réseau", desc: "Téléphones sur le LAN" },
     { to: "/plus/android", title: "Android", desc: "Association locale" },
     { to: "/plus/action", title: "Action JSON", desc: "Commande manuelle" },
@@ -494,8 +495,67 @@ function SettingsPage() {
             ))}
           </div>
         </Card>
+        <WakeUpCard key={JSON.stringify(settings.wakeUp ?? null)} data={data} />
       </div>
     </div>
+  );
+}
+
+function WakeUpCard({ data }: { data: ReturnType<typeof useHomeData> }) {
+  const saved = parseWakeUp(data.settings?.data);
+  const [draft, setDraft] = useState<WakeUp>(saved);
+  const [failure, setFailure] = useState("");
+  const error = wakeUpError(draft);
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  const delays = [...new Set([...NIGHT_DELAYS, saved.minNightMinutes])].sort((a, b) => a - b);
+
+  async function save() {
+    const body = { kind: "settings", data: { ...(data.settings?.data || {}), wakeUp: draft } };
+    try {
+      if (data.settings) await api(`config/${data.settings.id}`, "PUT", body);
+      else await api("config", "POST", body);
+      setFailure("");
+      data.refresh();
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : "Enregistrement impossible.");
+    }
+  }
+
+  return (
+    <Card>
+      <h3 className="mt-0">Mode nuit</h3>
+      <div className="mb-3">
+        <Muted>
+          Le mode nuit s’arrête quand un volet s’ouvre ou que quelqu’un bouge hors de la chambre, dans cette plage horaire.
+        </Muted>
+      </div>
+      <div className="grid gap-3 grid-cols-2">
+        <Field label="À partir de">
+          <Input type="time" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} />
+        </Field>
+        <Field label="Jusqu’à">
+          <Input type="time" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />
+        </Field>
+      </div>
+      <Field label="Délai après « Bonne nuit » pendant lequel vos allées et venues ne comptent pas">
+        <Select value={draft.minNightMinutes} onChange={(e) => setDraft({ ...draft, minNightMinutes: Number(e.target.value) })}>
+          {delays.map((m) => (
+            <option key={m} value={m}>
+              {delayLabel(m)}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <div className="flex flex-wrap gap-2 mb-2">
+        <Btn onClick={save} disabled={!!error || !changed || data.loading}>
+          Enregistrer
+        </Btn>
+        <Btn variant="ghost" onClick={() => setDraft(DEFAULT_WAKE_UP)}>
+          Valeurs d’origine
+        </Btn>
+      </div>
+      <Muted>{error || failure || (changed ? "Modifications non enregistrées" : "Réglages enregistrés")}</Muted>
+    </Card>
   );
 }
 

@@ -942,5 +942,15 @@ class MobileController(context: Context) {
         update { it.copy(config = cache.list(home.id), message = "Prix et abonnement Tempo enregistrés.") }
     }
 
+    fun saveWakeUp(settings: WakeUpSettings) = task("Enregistrement du mode nuit…") {
+        settings.error()?.let { error(it) }
+        val home = state.home ?: error("Foyer indisponible.")
+        val previous = state.config.firstOrNull { it.kind == "settings" && !it.deleted }
+        val data = JSONObject(previous?.data?.toString() ?: "{}").put("wakeUp", settings.toJson())
+        cache.saveLocal(home.id, "settings", data, previous?.id)
+        active?.let { cache.sync(it, home.id) }
+        update { it.copy(config = cache.list(home.id), message = "Réglages du mode nuit enregistrés.") }
+    }
+
     fun close() { joinGeneration++; worker.shutdownNow(); joinWorker.shutdownNow(); commandWorker.shutdownNow() }
 }

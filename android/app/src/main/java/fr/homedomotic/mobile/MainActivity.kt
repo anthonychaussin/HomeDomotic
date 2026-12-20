@@ -69,6 +69,7 @@ import fr.homedomotic.mobile.ui.home.HomeScreen
 import fr.homedomotic.mobile.ui.login.LoginScreen
 import fr.homedomotic.mobile.ui.metrics.MetricsScreen
 import fr.homedomotic.mobile.ui.mode.ModeSheet
+import fr.homedomotic.mobile.ui.night.NightScreen
 import fr.homedomotic.mobile.ui.more.MoreScreen
 import fr.homedomotic.mobile.ui.plan.PlanScreen
 import fr.homedomotic.mobile.ui.rooms.RoomScreen
@@ -291,6 +292,7 @@ private fun HomeApp(
                                 "activity" -> ActivityScreen(state, controller)
                                 "health" -> HealthScreen(state, controller)
                                 "backup" -> BackupScreen(state, controller)
+                                "night" -> NightScreen(state, controller)
                                 "plan" -> PlanScreen(state, controller, onOpenDevice = { push(Screen.DeviceDetail(it)) })
                                 "energy" -> EnergyScreen(state, controller) { id -> push(Screen.DeviceDetail(id)) }
                                 "equipments" -> EquipmentsScreen(state, controller, onOpen = { push(Screen.DeviceDetail(it)) })

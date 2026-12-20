@@ -51,6 +51,32 @@ public sealed class WakeUpRuleTests
         Assert.Equal(Living, after.RoomId);
     }
 
+    [Theory]
+    [InlineData("04:00", 120, "2030-01-06T04:30", true)]
+    [InlineData("05:00", 120, "2030-01-06T04:30", false)]
+    [InlineData("05:00", 600, "2030-01-06T07:00", false)]
+    public async Task NightFollowsTheSavedSettings(string from, int minNightMinutes, string at, bool ends)
+    {
+        var (service, config) = Create();
+        config.Settings = new { wakeUp = new { from, minNightMinutes } };
+        await service.BeginNightHoldAsync(Bedroom, Paris("2030-01-05T23:00"));
+        await service.HandleEventAsync(Change("pir", at, new { occupancy = false }, new { occupancy = true }));
+        Assert.Equal(!ends, (await service.GetSnapshotAsync()).NightHold);
+    }
+
+    [Theory]
+    [InlineData("""{"wakeUp":{"from":"19:00"}}""")]
+    [InlineData("""{"wakeUp":{"from":"5h"}}""")]
+    [InlineData("""{"wakeUp":{"from":"00:00","to":"24:00"}}""")]
+    [InlineData("""{"wakeUp":{"minNightMinutes":-1}}""")]
+    [InlineData("""{"wakeUp":{"minNightMinutes":1.5}}""")]
+    [InlineData("""{"wakeUp":"matin"}""")]
+    public void InvalidSettingsCannotBeSaved(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        Assert.Throws<ArgumentException>(() => ConfigValidator.Validate("settings", doc.RootElement));
+    }
+
     private static DateTimeOffset Paris(string local) => DateTimeOffset.Parse(local + ":00+01:00");
 
     private static AutomationEvent Change(string deviceId, string at, object previous, object current) =>
@@ -67,6 +93,7 @@ public sealed class WakeUpRuleTests
     public class Fake : DispatchProxy
     {
         public Dictionary<string, JsonElement> Facts { get; } = [];
+        public object? Settings { get; set; }
 
         private static ConfigItem Item(string id, string kind, object data) =>
             new(Guid.Parse(id), kind, JsonSerializer.SerializeToElement(data), DateTimeOffset.UnixEpoch, false, "pi");
@@ -83,6 +110,7 @@ public sealed class WakeUpRuleTests
                 case "ListAsync":
                     return Task.FromResult((string?)args![0] switch
                     {
+                        "settings" when Settings is not null => [Item(Guid.NewGuid().ToString(), "settings", Settings)],
                         "room" => new List<ConfigItem>
                         {
                             Item(Bedroom, "room", new { name = "Chambre" }), Item(Living, "room", new { name = "Séjour-cuisine" }),

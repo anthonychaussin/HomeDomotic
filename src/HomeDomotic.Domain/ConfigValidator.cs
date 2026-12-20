@@ -100,6 +100,7 @@ public static class ConfigValidator
                 if (data.TryGetProperty("latitude", out var lat) && (lat.ValueKind != JsonValueKind.Number || lat.GetDouble() is < -90 or > 90)) throw new ArgumentException("Latitude invalide.");
                 if (data.TryGetProperty("longitude", out var lon) && (lon.ValueKind != JsonValueKind.Number || lon.GetDouble() is < -180 or > 180)) throw new ArgumentException("Longitude invalide.");
                 if (data.TryGetProperty("timeZone", out var tz)) { try { TimeZoneInfo.FindSystemTimeZoneById(tz.GetString() ?? ""); } catch { throw new ArgumentException("Fuseau horaire inconnu."); } }
+                WakeUpSettings.Parse(data);
                 if (data.TryGetProperty("tempoPrices", out var tempo))
                 {
                     if (tempo.ValueKind != JsonValueKind.Object) throw new ArgumentException("Prix Tempo invalides.");

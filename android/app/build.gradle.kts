@@ -18,8 +18,8 @@ android {
         applicationId = "fr.homedomotic.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 67
-        versionName = "0.66.0"
+        versionCode = 68
+        versionName = "0.67.0"
         buildConfigField("String", "SUPABASE_URL", "\"${mobileConfig.getProperty("SUPABASE_URL", "")}\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${mobileConfig.getProperty("SUPABASE_PUBLISHABLE_KEY", "")}\"")
     }

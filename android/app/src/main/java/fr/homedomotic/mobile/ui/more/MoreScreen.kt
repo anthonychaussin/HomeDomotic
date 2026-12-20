@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Icon
@@ -46,6 +47,7 @@ import fr.homedomotic.mobile.ui.theme.Soft
 private data class MoreEntry(val page: String, val icon: ImageVector, val title: String, val subtitle: String)
 
 private val moreEntries = listOf(
+    MoreEntry("night", Icons.Rounded.Bedtime, "Mode nuit", "Heures et délai de la fin automatique"),
     MoreEntry("equipments", Icons.Rounded.Devices, "Équipements", "Tous les appareils, recherche, favoris"),
     MoreEntry("plan", Icons.Rounded.Map, "Plan", "Pièces dessinées et placement des appareils"),
     MoreEntry("energy", Icons.Rounded.Bolt, "Énergie", "Tempo, Linky, coût et prises"),

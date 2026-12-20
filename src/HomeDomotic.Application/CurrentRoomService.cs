@@ -164,11 +164,13 @@ public sealed class CurrentRoomService(
     {
         CurrentRoomTracker.Snapshot night;
         lock (gate) night = tracker!.State;
-        var local = TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, Berlin).DateTime);
-        if (!WakeUpRule.CanEnd(night, at, local)) return;
-
+        if (!night.NightHold) return;
         var shutter = WakeUpRule.ShutterOpened(previous, current);
         if (!shutter && !BecameTrue(previous, current, "occupancy")) return;
+
+        var settings = WakeUpSettings.Parse((await config.ListAsync("settings")).FirstOrDefault()?.Data);
+        var local = TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, Berlin).DateTime);
+        if (!WakeUpRule.CanEnd(night, at, local, settings)) return;
         foreach (var a in await config.ListAsync("assignment"))
         {
             if (!a.Data.GetProperty("deviceId").ValueEquals(deviceId)) continue;
